@@ -1,255 +1,229 @@
 import * as THREE from 'three';
 import { addLampLight } from '../world/lamplight';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// Pedestrians: one merged, indexed geometry per body type (adult, child), drawn with InstancedMesh.
-// Every outfit, hairstyle, hat and accessory is built into the geometry; each person shows only
-// their own (the vertex shader collapses the rest to a point), so the whole crowd is two draw calls.
+// Pedestrians: everyone is drawn from one mesh per level of detail, made in Blender
+// (scripts/blender/people.py -> public/models/people.bin) and drawn with InstancedMesh. Every outfit,
+// hairstyle, hat and accessory is in that mesh; each person shows only their own (the vertex shader
+// collapses the rest to a point), so the whole crowd is a handful of draw calls.
 //
-// Per vertex, aPart = (colour slot, limb, joint, option):
-//   slot:   0 fixed colour (vertex colour), 1 skin, 2 top, 3 lower, 4 hair, 5 accent, 6 shoes
-//   limb:   0 body, 1 left leg, 2 right leg, 3 left arm, 4 right arm
-//   joint:  0 upper segment (thigh, upper arm), 1 lower segment (shin and foot, forearm and hand)
-//   option: group * 256 + mask. Group 0 is always shown. For the style groups (lower, top, hair,
-//           head) the part shows when bit <style> of mask is set; for accessories mask is the bit.
+// Per vertex:
+//   aPart = (colour slot, limb, how far the limb moves this point, how far its second joint does)
+//     slot: 0 fixed colour (vertex colour), 1 skin, 2 top, 3 lower, 4 hair, 5 accent, 6 shoes
+//     limb: 0 body, 1 left leg, 2 right leg, 3 left arm, 4 right arm, 5 head, 6 skirts and hems
+//   aWhen = group * 4096 + mask, when the part shows. Group 0: always. 1 to 4 (lower, top, hair,
+//     head): bit <style> of the mask is set. 5: the person carries it (mask is the ACC bit). 6: they
+//     don't. 7: figure (1 men, 2 women).
+//   colour: shading and tint of the slot's colour, 255 = 1.25
 // Per instance: aOpt = styles (lower, top, hair, head), aAcc = accessory bits, aColA / aColB =
 // palette indices (skin, top, lower, hair / accent, shoes) plus figure and stoop, aAnim = pose.
-// Local forward is +Z, the person's left is +X, feet at y = 0, top of the head about 1.73 m.
+// Local forward is +Z, the person's left is +X, feet at y = 0, top of the head about 1.72 m.
 
-export const LOWER = { trousers: 0, shorts: 1, sarong: 2, longSkirt: 3, kneeDress: 4 } as const;
-export const TOP = { tshirt: 0, shirt: 1, hoodie: 2, saree: 3, vest: 4 } as const;
+export const LOWER = { trousers: 0, shorts: 1, sarong: 2, longSkirt: 3, kneeDress: 4, sareeSkirt: 5 } as const;
+/** shirt: long sleeves, tucked in; shortShirt: short sleeves, worn out; blouse: fitted, tucked in */
+export const TOP = { tshirt: 0, shirt: 1, hoodie: 2, saree: 3, vest: 4, shortShirt: 5, blouse: 6 } as const;
 export const HAIR = { none: 0, short: 1, long: 2, bun: 3, ponytail: 4, curly: 5, bob: 6, buzz: 7 } as const;
 export const HEAD = { none: 0, cap: 1, sunhat: 2, hijab: 3 } as const;
-export const ACC = { backpack: 1, shoulderBag: 2, camera: 4, phone: 8, umbrella: 16, sunglasses: 32, shoppingBag: 64 } as const;
+export const ACC = { backpack: 1, shoulderBag: 2, camera: 4, phone: 8, umbrella: 16, sunglasses: 32, shoppingBag: 64, sandals: 128, moustache: 256, beard: 512 } as const;
 
-const G_LOWER = 1, G_TOP = 2, G_HAIR = 3, G_HEAD = 4, G_ACC = 5;
-const S_FIXED = 0, S_SKIN = 1, S_TOP = 2, S_LOWER = 3, S_HAIR = 4, S_ACCENT = 5, S_SHOE = 6;
+/** joints, as in people.py */
+export const HIP_Y = 0.928;
+const KNEE_Y = 0.518, SHOULDER_Y = 1.34, ELBOW_Y = 1.1, NECK_Y = 1.47;
 
-const HIP_Y = 0.9, KNEE_Y = 0.48, SHOULDER_Y = 1.4, ELBOW_Y = 1.125;
+interface Level { position: Float32Array; when: Uint16Array; normal: Int8Array; color: Uint8Array; part: Uint8Array; index: Uint16Array }
+let levels: Level[] = [];
+/** close up, across the street, far away */
+export const DETAIL_LEVELS = 3;
 
-type Part = THREE.BufferGeometry;
-const bits = (...b: number[]) => b.reduce((m, v) => m | (1 << v), 0);
-
-interface PartOpts { slot: number; limb?: number; joint?: number; group?: number; mask?: number; hex?: number }
-function part(g: Part, o: PartOpts): Part {
-  g.deleteAttribute('uv');
-  if (!g.index) g = mergeVertices(g);
-  const n = g.getAttribute('position').count;
-  const c = new THREE.Color(o.hex ?? 0xffffff);
-  const col = new Float32Array(n * 3);
-  const info = new Float32Array(n * 4);
-  const opt = (o.group ?? 0) * 256 + (o.mask ?? 0);
-  for (let i = 0; i < n; i++) {
-    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-    info[i * 4] = o.slot; info[i * 4 + 1] = o.limb ?? 0; info[i * 4 + 2] = o.joint ?? 0; info[i * 4 + 3] = opt;
+export async function loadPeople(base: string) {
+  try {
+    const r = await fetch(`${base}people.bin`);
+    if (!r.ok) throw new Error(`${r.status}`);
+    const buf = await r.arrayBuffer(), dv = new DataView(buf);
+    if (dv.getUint32(0, false) !== 0x50504c31) throw new Error('not a people file'); // 'PPL1'
+    const n = dv.getUint32(4, true);
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n))) as { points: number; index: number }[];
+    let at = 8 + n;
+    const take = (bytes: number) => { const o = at; at += Math.ceil(bytes / 4) * 4; return o; };
+    levels = head.map(({ points: p, index }) => {
+      const raw = new Int16Array(buf, take(p * 6), p * 3);
+      const when = new Uint16Array(buf, take(p * 2), p);
+      const normal = new Int8Array(buf, take(p * 4), p * 4);
+      const cs = new Uint8Array(buf, take(p * 4), p * 4);
+      const limb = new Uint8Array(buf, take(p * 4), p * 4);
+      const color = new Uint8Array(p * 4), part = new Uint8Array(p * 4);
+      for (let i = 0; i < p * 4; i += 4) {
+        color.set([cs[i], cs[i + 1], cs[i + 2], 255], i);
+        part.set([cs[i + 3], limb[i], limb[i + 1], limb[i + 2]], i);
+      }
+      return { position: Float32Array.from(raw, (v) => v / 12000), when, normal, color, part, index: new Uint16Array(buf, take(index * 2), index) };
+    });
+  } catch (e) {
+    console.warn('people could not be loaded, the streets will be empty:', e);
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('aPart', new THREE.BufferAttribute(info, 4));
-  return g;
 }
 
-// the far-away version of the body uses fewer segments and leaves out the face and tiny parts
-let LOW = false;
-const lo = (n: number, m: number) => (LOW ? m : n);
-/** vertical capsule spanning y0..y1 */
-const seg = (r: number, y0: number, y1: number, x: number, z = 0, radial = 7) =>
-  new THREE.CapsuleGeometry(r, Math.max(0.002, y1 - y0 - 2 * r), lo(2, 1), lo(radial, 5)).translate(x, (y0 + y1) / 2, z);
-const ball = (r: number, x: number, y: number, z: number, w = 8, h = 6) => new THREE.SphereGeometry(r, lo(w, 6), lo(h, 4)).translate(x, y, z);
-const ellipsoid = (sx: number, sy: number, sz: number, x: number, y: number, z: number, w = 10, h = 7) =>
-  new THREE.SphereGeometry(1, lo(w, 7), lo(h, 5)).scale(sx, sy, sz).translate(x, y, z);
-const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-/** open, slightly flattened tube from y0 to y1 (skirts) */
-const tube = (rTop: number, rBot: number, y0: number, y1: number) =>
-  new THREE.CylinderGeometry(rTop, rBot, y1 - y0, lo(14, 8), 1, true).translate(0, (y0 + y1) / 2, 0).scale(1, 1, 0.8);
+/** which styles a crowd wears, so that the rest can be left out of its mesh */
+export interface Wardrobe { lower: Set<number>; top: Set<number>; hair: Set<number>; head: Set<number>; acc: number }
 
-function build(kid: boolean, low: boolean): THREE.BufferGeometry {
-  LOW = low;
-  const parts: Part[] = [];
-  const add = (g: Part, o: PartOpts) => {
-    if (low) {
-      // skip eyes, brows, mouth, nose, ears: too small to see from far away
-      g.computeBoundingSphere();
-      if (g.boundingSphere!.radius < 0.03) return;
-    }
-    parts.push(part(g, o));
+/** the mesh for one level of detail; children get a bigger head for their body (the instance scale makes them small) */
+export function personGeometry(kid: boolean, level: number, worn: Wardrobe): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const L = levels[level];
+  if (!L) {
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+    return g;
+  }
+  const any = (s: Set<number>, mask: number) => [...s].some((v) => (mask >> v) & 1);
+  const used = (w: number) => {
+    const grp = w >> 12, m = w & 4095;
+    return grp === 1 ? any(worn.lower, m) : grp === 2 ? any(worn.top, m) : grp === 3 ? any(worn.hair, m) : grp === 4 ? any(worn.head, m) : grp === 5 ? (worn.acc & m) > 0 : true;
   };
-  // children: a bigger head for the body (the instance scale makes them small)
-  const headScale = kid ? 1.3 : 1;
-  const head = (g: Part, o: PartOpts) => add(g.translate(0, -1.5, 0).scale(headScale, headScale, headScale).translate(0, 1.5, 0), o);
-
-  // ---- legs: thigh swings from the hip, shin and foot bend at the knee
-  for (const [s, limb] of [[1, 1], [-1, 2]] as const) {
-    const x = 0.095 * s;
-    add(seg(0.07, 0.46, 0.93, x), { slot: S_SKIN, limb, joint: 0 });
-    add(seg(0.054, 0.07, 0.5, x), { slot: S_SKIN, limb, joint: 1 });
-    add(new THREE.CapsuleGeometry(0.046, 0.15, lo(2, 1), lo(7, 5)).rotateX(Math.PI / 2).scale(1.05, 0.8, 1).translate(x, 0.045, 0.045), { slot: S_SHOE, limb, joint: 1 });
-    // long trousers or jeans over the leg, shorts to above the knee
-    add(seg(0.083, 0.45, 0.95, x), { slot: S_LOWER, limb, joint: 0, group: G_LOWER, mask: bits(LOWER.trousers) });
-    add(seg(0.066, 0.1, 0.51, x), { slot: S_LOWER, limb, joint: 1, group: G_LOWER, mask: bits(LOWER.trousers) });
-    add(seg(0.09, 0.6, 0.95, x), { slot: S_LOWER, limb, joint: 0, group: G_LOWER, mask: bits(LOWER.shorts) });
+  const map = new Int32Array(L.when.length).fill(-1), from: number[] = [], index: number[] = [];
+  for (const i of L.index) {
+    if (map[i] < 0) {
+      if (!used(L.when[i])) continue; // parts share no points, so whole triangles go
+      map[i] = from.length;
+      from.push(i);
+    }
+    index.push(map[i]);
   }
-  // hips, and the skirts that hang from them
-  add(ellipsoid(0.17, 0.13, 0.112, 0, 0.93, 0), { slot: S_LOWER });
-  add(tube(0.185, 0.205, 0.14, 0.99), { slot: S_LOWER, group: G_LOWER, mask: bits(LOWER.sarong) });
-  add(tube(0.185, 0.27, 0.05, 0.99), { slot: S_LOWER, group: G_LOWER, mask: bits(LOWER.longSkirt) });
-  add(tube(0.185, 0.25, 0.47, 0.99), { slot: S_LOWER, group: G_LOWER, mask: bits(LOWER.kneeDress) });
-
-  // ---- torso: shaped (hips, waist, chest, shoulders), flattened front to back
-  const prof = [[0.1, 0.94], [0.15, 0.97], [0.158, 1.01], [0.155, 1.06], [0.15, 1.12], [0.164, 1.23], [0.172, 1.31], [0.162, 1.38], [0.12, 1.435], [0.05, 1.47]]
-    .map(([r, y]) => new THREE.Vector2(r, y));
-  add(new THREE.LatheGeometry(prof, lo(12, 7)).scale(1, 1, 0.62), { slot: S_TOP });
-  // shirt collar, hoodie hood, saree drape (osariya) across the body and the pallu down the back
-  add(box(0.13, 0.03, 0.07, 0, 1.455, 0.055), { slot: S_TOP, group: G_TOP, mask: bits(TOP.shirt) });
-  add(new THREE.SphereGeometry(1, lo(10, 6), lo(5, 3), 0, Math.PI * 2, 0, Math.PI / 2).scale(0.13, 0.08, 0.11).translate(0, 1.43, -0.085), { slot: S_TOP, group: G_TOP, mask: bits(TOP.hoodie) });
-  add(new THREE.BoxGeometry(0.12, 0.62, 0.236).rotateZ(-0.6).translate(0, 1.2, 0), { slot: S_LOWER, group: G_TOP, mask: bits(TOP.saree) });
-  add(box(0.17, 0.5, 0.02, 0.085, 1.17, -0.118), { slot: S_LOWER, group: G_TOP, mask: bits(TOP.saree) });
-  add(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 8).translate(0, 1.5, 0), { slot: S_SKIN });
-
-  // ---- head and face
-  head(ellipsoid(0.093, 0.113, 0.103, 0, 1.615, 0.005, 12, 9), { slot: S_SKIN });
-  head(box(0.022, 0.036, 0.03, 0, 1.6, 0.105), { slot: S_SKIN }); // nose
-  for (const s of [1, -1]) {
-    head(new THREE.SphereGeometry(0.022, 6, 5).scale(0.5, 1, 0.8).translate(0.093 * s, 1.61, 0), { slot: S_SKIN }); // ears
-    head(ball(0.012, 0.034 * s, 1.632, 0.094, 6, 4), { slot: S_FIXED, hex: 0x1a1210 }); // eyes
-    head(box(0.032, 0.008, 0.01, 0.034 * s, 1.656, 0.099), { slot: S_HAIR }); // brows
-  }
-  head(box(0.036, 0.007, 0.01, 0, 1.571, 0.099), { slot: S_FIXED, hex: 0x5a2e2a }); // mouth
-
-  // ---- hair
-  const capped = bits(HAIR.short, HAIR.long, HAIR.bun, HAIR.ponytail, HAIR.bob);
-  head(new THREE.SphereGeometry(1, lo(12, 7), lo(7, 4), 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.1, 0.125, 0.112).rotateX(-0.3).translate(0, 1.625, -0.005),
-    { slot: S_HAIR, group: G_HAIR, mask: capped });
-  head(new THREE.SphereGeometry(1, lo(12, 7), lo(7, 4), 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.096, 0.117, 0.106).rotateX(-0.3).translate(0, 1.622, 0),
-    { slot: S_HAIR, group: G_HAIR, mask: bits(HAIR.buzz) });
-  head(box(0.19, 0.3, 0.05, 0, 1.5, -0.088), { slot: S_HAIR, group: G_HAIR, mask: bits(HAIR.long) });
-  head(new THREE.CylinderGeometry(0.112, 0.118, 0.15, 12, 1, true, Math.PI * 0.3, Math.PI * 1.4).translate(0, 1.565, -0.005),
-    { slot: S_HAIR, group: G_HAIR, mask: bits(HAIR.bob) });
-  head(ball(0.056, 0, 1.665, -0.105), { slot: S_HAIR, group: G_HAIR, mask: bits(HAIR.bun) });
-  head(seg(0.035, 1.4, 1.62, 0, -0.12), { slot: S_HAIR, group: G_HAIR, mask: bits(HAIR.ponytail) });
-  head(new THREE.IcosahedronGeometry(1, lo(1, 0)).scale(0.118, 0.108, 0.122).translate(0, 1.66, -0.015), { slot: S_HAIR, group: G_HAIR, mask: bits(HAIR.curly) });
-
-  // ---- headwear
-  head(new THREE.SphereGeometry(1, lo(12, 7), lo(6, 3), 0, Math.PI * 2, 0, Math.PI / 2).scale(0.106, 0.085, 0.113).translate(0, 1.66, 0), { slot: S_ACCENT, group: G_HEAD, mask: bits(HEAD.cap) });
-  head(new THREE.BoxGeometry(0.15, 0.012, 0.1).rotateX(0.12).translate(0, 1.665, 0.125), { slot: S_ACCENT, group: G_HEAD, mask: bits(HEAD.cap) });
-  head(new THREE.SphereGeometry(1, lo(12, 7), lo(6, 3), 0, Math.PI * 2, 0, Math.PI / 2).scale(0.11, 0.095, 0.115).translate(0, 1.665, 0), { slot: S_ACCENT, group: G_HEAD, mask: bits(HEAD.sunhat) });
-  head(new THREE.CylinderGeometry(0.24, 0.24, 0.012, 16).translate(0, 1.672, 0), { slot: S_ACCENT, group: G_HEAD, mask: bits(HEAD.sunhat) });
-  head(new THREE.SphereGeometry(1, lo(14, 8), lo(9, 5), Math.PI / 2 + 0.7, Math.PI * 2 - 1.4).scale(0.108, 0.128, 0.118).translate(0, 1.615, -0.004), { slot: S_ACCENT, group: G_HEAD, mask: bits(HEAD.hijab) });
-  head(new THREE.CylinderGeometry(0.1, 0.235, 0.21, 14, 1, true).scale(1, 1, 0.85).translate(0, 1.44, 0), { slot: S_ACCENT, group: G_HEAD, mask: bits(HEAD.hijab) });
-  head(box(0.155, 0.03, 0.025, 0, 1.633, 0.1), { slot: S_FIXED, hex: 0x111214, group: G_ACC, mask: ACC.sunglasses });
-
-  // ---- arms: upper arm swings from the shoulder, forearm and hand bend at the elbow
-  for (const [s, limb] of [[1, 3], [-1, 4]] as const) {
-    const x = 0.215 * s;
-    add(ball(0.054, 0.195 * s, 1.395, 0), { slot: S_TOP, limb, group: G_TOP, mask: bits(TOP.tshirt, TOP.shirt, TOP.hoodie, TOP.saree) });
-    add(ball(0.05, 0.195 * s, 1.395, 0), { slot: S_SKIN, limb, group: G_TOP, mask: bits(TOP.vest) });
-    add(seg(0.046, 1.115, 1.42, x), { slot: S_SKIN, limb, joint: 0 });
-    add(seg(0.04, 0.87, 1.135, x), { slot: S_SKIN, limb, joint: 1 });
-    add(new THREE.SphereGeometry(0.044, lo(7, 5), lo(5, 3)).scale(0.75, 1.15, 0.95).translate(x, 0.83, 0.005), { slot: S_SKIN, limb, joint: 1 });
-    add(seg(0.058, 1.24, 1.44, x), { slot: S_TOP, limb, joint: 0, group: G_TOP, mask: bits(TOP.tshirt, TOP.saree) });
-    add(seg(0.056, 1.1, 1.44, x), { slot: S_TOP, limb, joint: 0, group: G_TOP, mask: bits(TOP.shirt, TOP.hoodie) });
-    add(seg(0.049, 0.9, 1.14, x), { slot: S_TOP, limb, joint: 1, group: G_TOP, mask: bits(TOP.shirt, TOP.hoodie) });
-  }
-
-  // ---- accessories
-  add(box(0.27, 0.33, 0.12, 0, 1.2, -0.158), { slot: S_ACCENT, group: G_ACC, mask: ACC.backpack });
-  for (const s of [1, -1]) add(box(0.035, 0.3, 0.012, 0.09 * s, 1.27, 0.112), { slot: S_ACCENT, group: G_ACC, mask: ACC.backpack });
-  add(box(0.2, 0.17, 0.07, 0.17, 0.97, -0.085), { slot: S_ACCENT, group: G_ACC, mask: ACC.shoulderBag });
-  add(new THREE.BoxGeometry(0.03, 0.66, 0.006).rotateZ(0.6).translate(0.01, 1.2, 0.112), { slot: S_ACCENT, group: G_ACC, mask: ACC.shoulderBag });
-  add(box(0.11, 0.075, 0.05, 0, 1.2, 0.135), { slot: S_FIXED, hex: 0x18181a, group: G_ACC, mask: ACC.camera });
-  add(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 8).rotateX(Math.PI / 2).translate(0, 1.2, 0.175), { slot: S_FIXED, hex: 0x2a2a2e, group: G_ACC, mask: ACC.camera });
-  // held in the right hand (the shader raises that forearm when these are carried)
-  add(box(0.036, 0.072, 0.009, -0.215, 0.81, 0.03), { slot: S_FIXED, hex: 0x101014, limb: 4, joint: 1, group: G_ACC, mask: ACC.phone });
-  // umbrella: built pointing down from the hand; the raised forearm turns it upright
-  add(new THREE.CylinderGeometry(0.008, 0.008, 0.8, 4).translate(-0.215, 0.43, 0.01), { slot: S_FIXED, hex: 0x222222, limb: 4, joint: 1, group: G_ACC, mask: ACC.umbrella });
-  add(new THREE.ConeGeometry(0.5, 0.2, lo(12, 7)).rotateX(Math.PI).translate(-0.215, 0.13, 0.01), { slot: S_ACCENT, limb: 4, joint: 1, group: G_ACC, mask: ACC.umbrella });
-  add(box(0.17, 0.22, 0.08, 0.215, 0.69, 0), { slot: S_FIXED, hex: 0xf1ece0, limb: 3, joint: 1, group: G_ACC, mask: ACC.shoppingBag });
-
-  const g = mergeGeometries(parts)!;
-  g.computeBoundingSphere();
-  LOW = false;
+  const n = from.length;
+  const pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), col = new Uint8Array(n * 4), part = new Uint8Array(n * 4), when = new Uint16Array(n);
+  from.forEach((i, k) => {
+    const s = kid && L.part[i * 4 + 1] === 5 ? 1 + (0.28 * L.part[i * 4 + 2]) / 255 : 1;
+    pos[k * 3] = L.position[i * 3] * s;
+    pos[k * 3 + 1] = NECK_Y + (L.position[i * 3 + 1] - NECK_Y) * s;
+    pos[k * 3 + 2] = -0.03 + (L.position[i * 3 + 2] + 0.03) * s;
+    for (let c = 0; c < 4; c++) { nor[k * 4 + c] = L.normal[i * 4 + c]; col[k * 4 + c] = L.color[i * 4 + c]; part[k * 4 + c] = L.part[i * 4 + c]; }
+    when[k] = L.when[i];
+  });
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 4, true));
+  g.setAttribute('aPart', new THREE.BufferAttribute(part, 4));
+  g.setAttribute('aWhen', new THREE.BufferAttribute(when, 1));
+  g.setIndex(index);
   return g;
 }
 
+const f = (v: number) => v.toFixed(3);
 const INJECT_DECL = /* glsl */ `
 attribute vec4 aPart;
+attribute float aWhen;
 attribute vec4 aAnim; // phase, swing amplitude, upper-body bend, arm reach (10 + t: waving down a ride; 20: seated)
 attribute vec4 aOpt;  // styles: lower, top, hair, head
 attribute vec4 aColA; // palette: skin, top, lower, hair
-attribute vec4 aColB; // palette: accent, shoes; figure (0 male .. 1 female); stoop
+attribute vec4 aColB; // palette: accent, shoes; figure (0 man, 0.5 girl, 1 woman); stoop
 attribute float aAcc; // accessory bits
+uniform float uTime;
 float pBit(float v, float b) { return mod(floor(v / exp2(b)), 2.0); }
-vec3 pRot(vec3 p, float py, float a) { float c = cos(a), s = sin(a); float y = p.y - py; return vec3(p.x, py + y * c - p.z * s, y * s + p.z * c); }
-vec3 nRot(vec3 n, float a) { float c = cos(a), s = sin(a); return vec3(n.x, n.y * c - n.z * s, n.y * s + n.z * c); }
+void pRot(inout vec3 p, inout vec3 n, vec2 at, float a) {
+  float c = cos(a), s = sin(a);
+  vec2 q = p.yz - at;
+  p.yz = at + vec2(q.x * c - q.y * s, q.x * s + q.y * c);
+  n.yz = vec2(n.y * c - n.z * s, n.y * s + n.z * c);
+}
+const vec2 HIP = vec2(${f(HIP_Y)}, -0.03), KNEE = vec2(${f(KNEE_Y)}, -0.03), SHOULDER = vec2(${f(SHOULDER_Y)}, -0.055), ELBOW = vec2(${f(ELBOW_Y)}, -0.06), NECK = vec2(${f(NECK_Y)}, -0.03);
 void pose(inout vec3 p, inout vec3 n) {
-  float grp = floor(aPart.w / 256.0), msk = mod(aPart.w, 256.0);
-  float show = 1.0;
+  float grp = floor(aWhen / 4096.0), msk = mod(aWhen, 4096.0);
+  bool fem = aColB.z > 0.25;
   if (grp > 0.5) {
+    float show;
     if (grp < 4.5) show = pBit(msk, grp < 1.5 ? aOpt.x : grp < 2.5 ? aOpt.y : grp < 3.5 ? aOpt.z : aOpt.w);
-    else show = mod(floor(aAcc / msk), 2.0);
+    else if (grp < 6.5) { show = mod(floor(aAcc / msk), 2.0); if (grp > 5.5) show = 1.0 - show; }
+    else show = (msk > 1.5) == fem ? 1.0 : 0.0;
+    if (grp > 4.5 && grp < 5.5 && msk == 16.0 && aAnim.w > 19.5) show = 0.0; // umbrella folded away in a tuk-tuk
+    if (show < 0.5) { p = vec3(0.0); return; }
   }
-  if (show < 0.5) { p = vec3(0.0); return; }
-  float limb = aPart.y, joint = aPart.z;
-  // figure: fuller hips and a narrower waist and shoulders for women
-  if (limb < 0.5 && aColB.z > 0.0) {
-    float y = p.y;
-    p.x *= 1.0 + aColB.z * (0.11 * exp(-pow((y - 0.95) / 0.07, 2.0)) - 0.08 * exp(-pow((y - 1.11) / 0.06, 2.0)) - 0.06 * smoothstep(1.3, 1.42, y));
+  float limb = aPart.y, w = aPart.z / 255.0, k = aPart.w / 255.0;
+  bool leg = limb > 0.5 && limb < 2.5, arm = limb > 2.5 && limb < 4.5, head = limb > 4.5 && limb < 5.5, skirt = limb > 5.5;
+
+  // figure: fuller hips and bust, a narrower waist and shoulders for women
+  if (aColB.z > 0.75) {
+    float y = p.y, trunk = arm || head || leg || skirt ? 1.0 - w : 1.0;
+    if (arm) {
+      float cx = sign(p.x) * (0.17 + (${f(SHOULDER_Y)} - y) * 0.123);
+      p.x = mix(p.x, cx + (p.x - cx) * 0.88 - sign(p.x) * 0.02, w);
+      p.z = mix(p.z, -0.055 + (p.z + 0.055) * 0.88, w);
+    }
+    p.x *= 1.0 + trunk * (0.07 * exp(-pow((y - 0.9) / 0.08, 2.0)) - 0.1 * exp(-pow((y - 1.09) / 0.07, 2.0)) - 0.1 * smoothstep(1.2, 1.34, y) * (1.0 - smoothstep(1.39, 1.45, y)));
+    p.z = -0.02 + (p.z + 0.02) * (1.0 - 0.1 * trunk * exp(-pow((y - 1.09) / 0.08, 2.0)));
+    vec2 b = vec2((abs(p.x) - 0.068) / 0.055, (y - 1.235) / (y > 1.235 ? 0.075 : 0.05));
+    float h = trunk * 0.04 * exp(-dot(b, b)) * smoothstep(0.0, 0.06, p.z);
+    p.z += h;
+    n = normalize(n + vec3(sign(p.x) * b.x / 0.055, b.y / 0.06, 0.0) * h * 1.4 * step(0.0, n.z));
   }
-  float ph = aAnim.x, amp = aAnim.y;
-  float sw = sin(ph) * amp;
+  // no two faces quite the same
+  vec3 rnd = fract(sin(vec3(dot(aColA, vec4(12.9, 78.2, 37.7, 4.1)), dot(aColA, vec4(39.3, 11.1, 83.2, 9.7)), dot(aColB.xy, vec2(7.1, 31.3)) + aColA.y)) * 43758.5);
+  if (head) {
+    p.x *= 1.0 + w * 0.12 * (rnd.x - 0.5);
+    p.y += w * (p.y - 1.5) * 0.12 * (rnd.y - 0.5);
+    p.x *= 1.0 + w * 0.16 * (rnd.z - 0.5) * (1.0 - smoothstep(1.5, 1.62, p.y));
+  }
+
+  float ph = aAnim.x, amp = aAnim.y, sw = sin(ph) * amp;
   bool sit = aAnim.w > 19.5;
-  if (sit) {
-    // seated: thighs forward, shins down, hands in the lap; skirts and shirt hems fold onto the lap
-    if (limb > 0.5 && limb < 2.5) {
-      if (joint > 0.5) { p = pRot(p, ${KNEE_Y.toFixed(3)}, 1.5); n = nRot(n, 1.5); }
-      p = pRot(p, ${HIP_Y.toFixed(3)}, -1.5); n = nRot(n, -1.5);
-    } else if (limb > 2.5) {
-      if (joint > 0.5) { p = pRot(p, ${ELBOW_Y.toFixed(3)}, -1.0); n = nRot(n, -1.0); }
-      p = pRot(p, ${SHOULDER_Y.toFixed(3)}, -0.3); n = nRot(n, -0.3);
-    } else if (p.y < ${(HIP_Y - 0.02).toFixed(3)}) {
-      p = pRot(p, ${HIP_Y.toFixed(3)}, -1.5); n = nRot(n, -1.5);
+  float longSkirt = (aOpt.x > 1.5 && aOpt.x < 3.5) || aOpt.x > 4.5 ? 1.0 : 0.0;
+  // matched to how fast people move, so that feet don't slide; shorter steps in a sarong or long skirt
+  float stride = longSkirt > 0.5 ? 0.5 : 0.68;
+  if (leg || skirt) {
+    if (sit) {
+      // seated: thighs forward, shins down; skirts and shirt hems fold onto the lap
+      pRot(p, n, KNEE, 1.5 * k);
+      pRot(p, n, HIP, -1.5 * w);
+    } else {
+      float dir = skirt ? mix(-1.0, 1.0, smoothstep(-0.1, 0.1, p.x)) : limb < 1.5 ? 1.0 : -1.0;
+      // the knee bends most while the leg swings forward; cloth just follows the legs
+      if (leg) pRot(p, n, KNEE, amp * (0.1 + 0.95 * max(0.0, -cos(ph) * dir)) * stride * (longSkirt > 0.5 ? 0.35 : 1.0) * k);
+      pRot(p, n, HIP, sw * dir * stride * w);
     }
-  } else if (limb > 0.5 && limb < 2.5) {
-    float dir = limb < 1.5 ? 1.0 : -1.0;
-    // shorter steps in a sarong or long skirt
-    float skirt = (aOpt.x > 1.5 && aOpt.x < 3.5) ? 0.65 : 1.0;
-    if (joint > 0.5) {
-      // the knee bends most while the leg swings forward
-      float knee = amp * (0.1 + 0.95 * max(0.0, -cos(ph) * dir)) * skirt;
-      p = pRot(p, ${KNEE_Y.toFixed(3)}, knee); n = nRot(n, knee);
-    }
-    float a = sw * dir * skirt;
-    p = pRot(p, ${HIP_Y.toFixed(3)}, a); n = nRot(n, a);
-  } else if (limb > 2.5) {
+  } else if (arm) {
     float dir = limb > 3.5 ? 1.0 : -1.0;
     float wave = aAnim.w > 9.5 ? aAnim.w - 10.0 : -1.0;
-    float sh = sw * dir * 0.8 - (wave >= 0.0 ? 0.0 : aAnim.w);
-    float el = -(0.2 + 0.45 * amp);
-    if (wave >= 0.0 && limb > 3.5) {
+    float sh = sw * dir * 0.6 - (wave >= 0.0 ? 0.0 : aAnim.w), el = -(0.16 + 0.45 * amp);
+    if (sit) { sh = -0.3; el = -1.0; }
+    else if (wave >= 0.0 && limb > 3.5) {
       // right arm up, hand flapping: hailing a tuk-tuk
       sh = -2.35 + 0.22 * sin(wave * 6.0);
       el = -0.55 - 0.4 * sin(wave * 6.0 + 1.2);
     } else if (limb > 3.5) {
       // right hand holds an umbrella up, or a phone in front
       if (mod(floor(aAcc / 16.0), 2.0) > 0.5) { sh = -0.55; el = -2.45; }
-      else if (mod(floor(aAcc / 8.0), 2.0) > 0.5) { sh = -0.12 + sw * 0.05; el = -1.45; }
+      else if (mod(floor(aAcc / 8.0), 2.0) > 0.5) { sh = -0.3 + sw * 0.05; el = -1.75; }
     }
-    if (joint > 0.5) { p = pRot(p, ${ELBOW_Y.toFixed(3)}, el); n = nRot(n, el); }
-    p = pRot(p, ${SHOULDER_Y.toFixed(3)}, sh); n = nRot(n, sh);
+    pRot(p, n, ELBOW, el * k);
+    pRot(p, n, SHOULDER, sh * w);
+  } else if (head) {
+    // look about when standing still, less when walking; down at a phone; older people look ahead
+    float still = 1.0 - min(1.0, amp * 2.0), t = uTime * 0.35 + rnd.x * 60.0;
+    bool phone = mod(floor(aAcc / 8.0), 2.0) > 0.5 && aAnim.w < 9.5;
+    float yaw = aAnim.z > 0.01 ? 0.0 : (phone ? 0.08 : 0.12 + 0.5 * still) * (sin(t) * 0.6 + sin(t * 2.3 + rnd.y * 9.0) * 0.4);
+    pRot(p, n, NECK, w * ((phone ? 0.3 : 0.05 * sin(t * 1.7)) - aColB.w * 0.7));
+    float c = cos(yaw * w), s = sin(yaw * w);
+    p.xz = vec2(p.x * c + (p.z + 0.03) * s, -p.x * s + (p.z + 0.03) * c - 0.03);
+    n.xz = vec2(n.x * c + n.z * s, -n.x * s + n.z * c);
   }
   // bend the upper body about the hips: getting up, and older people's stoop (skirts stay put)
   float bend = aAnim.z + aColB.w;
-  if (bend != 0.0 && grp != 1.0 && (limb > 2.5 || (limb < 0.5 && p.y > ${(HIP_Y - 0.05).toFixed(3)}))) {
-    p = pRot(p, ${HIP_Y.toFixed(3)}, bend); n = nRot(n, bend);
+  if (bend != 0.0) {
+    if (leg || skirt) bend *= 1.0 - w;
+    else if (limb < 0.5) bend *= smoothstep(0.9, 0.98, p.y);
+    pRot(p, n, HIP, bend);
   }
-  p.y += abs(cos(ph)) * 0.035 * min(amp, 1.0);
+  p.y += abs(cos(ph)) * 0.03 * min(amp, 1.0);
 }
 `;
 
+const uTime = { value: 0 };
+/** seconds, for people looking about */
+export const setPeopleTime = (t: number) => { uTime.value = t; };
+
 function inject(shader: THREE.WebGLProgramParametersWithUniforms, colours: boolean, palette?: { value: THREE.Texture }) {
+  shader.uniforms.uTime = uTime;
   shader.vertexShader = INJECT_DECL + shader.vertexShader;
   if (colours) {
     shader.uniforms.uPal = palette!;
-    shader.vertexShader = 'uniform sampler2D uPal;\n' + shader.vertexShader
+    shader.vertexShader = 'uniform sampler2D uPal;\nvarying float vRough;\n' + shader.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         vec3 posed = position;
         pose(posed, objectNormal);`)
@@ -258,11 +232,14 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, colours: boole
       .replace('#include <color_vertex>', `#include <color_vertex>
         {
           float sl = aPart.x;
+          vColor.rgb *= 1.25;
+          vRough = sl < 0.5 ? 0.5 : sl < 1.5 ? 0.58 : sl < 3.5 ? 0.9 : sl < 4.5 ? 0.5 : 0.75;
           if (sl > 0.5) {
             float idx = sl < 1.5 ? aColA.x : sl < 2.5 ? aColA.y : sl < 3.5 ? aColA.z : sl < 4.5 ? aColA.w : sl < 5.5 ? aColB.x : aColB.y;
-            vColor.rgb = texelFetch(uPal, ivec2(int(idx + 0.5), 0), 0).rgb;
+            vColor.rgb *= texelFetch(uPal, ivec2(int(idx + 0.5), 0), 0).rgb;
           }
         }`);
+    shader.fragmentShader = 'varying float vRough;\n' + shader.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;');
   } else {
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec3 nDummy = vec3(0.0, 1.0, 0.0); pose(transformed, nDummy); }`);
@@ -271,10 +248,10 @@ function inject(shader: THREE.WebGLProgramParametersWithUniforms, colours: boole
 
 /** palette: colours in a 256 x 1 float texture, looked up by the per-instance indices */
 export function personMaterial(palette: THREE.DataTexture): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   const pal = { value: palette as THREE.Texture };
   m.onBeforeCompile = (s) => inject(s, true, pal);
-  m.customProgramCacheKey = () => 'pedestrian-v2';
+  m.customProgramCacheKey = () => 'pedestrian-v4';
   addLampLight(m);
   return m;
 }
@@ -282,15 +259,6 @@ export function personMaterial(palette: THREE.DataTexture): THREE.MeshStandardMa
 export function personDepthMaterial(): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   m.onBeforeCompile = (s) => inject(s, false);
-  m.customProgramCacheKey = () => 'pedestrian-depth-v2';
+  m.customProgramCacheKey = () => 'pedestrian-depth-v4';
   return m;
-}
-
-const cache = new Map<string, THREE.BufferGeometry>();
-/** a fresh copy per mesh (each mesh adds its own instance attributes); `low` is the far-away version */
-export function personGeometry(kid: boolean, low = false) {
-  const k = `${kid}-${low}`;
-  let g = cache.get(k);
-  if (!g) cache.set(k, (g = build(kid, low)));
-  return g.clone();
 }

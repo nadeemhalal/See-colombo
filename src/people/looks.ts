@@ -18,8 +18,8 @@ type R = () => number;
 const pick = <T>(r: R, a: readonly T[]) => a[Math.floor(r() * a.length)];
 const chance = (r: R, p: number) => r() < p;
 
-const SKIN_LK = [0x5c3b27, 0x6e4630, 0x7c5136, 0x8a5a3c, 0x9a6a48, 0x6a4430, 0x4e3222];
-const SKIN_VISITOR = [0xf1d3bd, 0xe8bf9f, 0xd9a983, 0xf3d9c4, 0xe2b48c, 0xc68f63, 0x8d5a3b, 0xeac7a6];
+const SKIN_LK = [0x6b4630, 0x7c5239, 0x8b5d40, 0x9a6847, 0xab7853, 0x784e37, 0x5e3e2b];
+const SKIN_VISITOR = [0xe0b498, 0xd6a483, 0xc8926c, 0xe2b9a0, 0xcf9c75, 0xb67f57, 0x8d5a3b, 0xd9ab8a];
 const HAIR_DARK = [0x15110e, 0x1d1712, 0x241a12];
 const HAIR_VISITOR = [0x15110e, 0x5a3b22, 0x8a6a3a, 0xc9a35f, 0xe0c487, 0x8a3c1e, 0x9a9a9a, 0x3a2a1c];
 const HAIR_GREY = [0xb8b4ae, 0xd9d6d0, 0x8c8780, 0xa29d96];
@@ -38,6 +38,7 @@ const UMBRELLA = [0x1f1f22, 0x23315c, 0x8a1f3a, 0x2f6d4a, 0x6a3a8a, 0xe0603a, 0x
 const SUNHAT = [0xe6d7b0, 0xd8c9a0, 0xf2efe6, 0xc9b48a];
 const CAP = [0x1f1f22, 0xf2f2f0, 0x2a4a8a, 0xc0392b, 0x2f6d4a, 0xd8c8b0];
 const SANDALS = [0x3a2a1e, 0x5a3b22, 0x2a211b, 0x7a5a3a];
+const GOLD = 0xc9a24a;
 const TRAINERS = [0xf4f4f2, 0xe8e8e8, 0x1f1f22, 0xd8d4cc];
 const OFFICE_SHOES = [0x1a1614, 0x3a2618, 0x241c18];
 
@@ -51,9 +52,24 @@ const base = (r: R, fem: boolean): Look => ({
 /** an umbrella against the sun or rain: very Colombo */
 const umbrella = (r: R, l: Look, p: number) => { if (chance(r, p)) { l.acc |= ACC.umbrella; l.accent = pick(r, UMBRELLA); } };
 
+/** the finishing touches, once someone's clothes are chosen: what goes with what, and facial hair */
+export function dress(r: R, l: Look, kid: boolean) {
+  const skirt = l.lower === LOWER.kneeDress || l.lower === LOWER.longSkirt;
+  if (skirt && l.top === TOP.hoodie) l.lower = LOWER.trousers;
+  else if (skirt && l.top !== TOP.shirt) l.top = TOP.blouse;
+  // thick hair doesn't fit under a hat
+  if ((l.head === HEAD.cap || l.head === HEAD.sunhat) && (l.hair === HAIR.short || l.hair === HAIR.curly)) l.hair = l.fem ? HAIR.bun : HAIR.buzz;
+  if (SANDALS.includes(l.shoe) || l.shoe === GOLD) l.acc |= ACC.sandals;
+  if (!kid && !l.fem) {
+    const x = r();
+    if (x < 0.32) l.acc |= ACC.moustache;
+    else if (x < 0.46) l.acc |= ACC.moustache | ACC.beard;
+  }
+}
+
 const officeMan = (r: R): Look => {
   const l = base(r, false);
-  l.top = TOP.shirt; l.topC = pick(r, SHIRT_LIGHT); l.lowerC = pick(r, [...TROUSER_DARK, ...KHAKI.slice(0, 1)]);
+  l.top = chance(r, 0.7) ? TOP.shirt : TOP.shortShirt; l.topC = pick(r, SHIRT_LIGHT); l.lowerC = pick(r, [...TROUSER_DARK, ...KHAKI.slice(0, 1)]);
   l.hair = pick(r, [HAIR.short, HAIR.short, HAIR.buzz]); l.shoe = pick(r, OFFICE_SHOES);
   if (chance(r, 0.35)) { l.acc |= ACC.shoulderBag; l.accent = pick(r, [0x1f1f22, 0x3a2618, 0x2a2a3a]); }
   if (chance(r, 0.2)) l.acc |= ACC.phone; else umbrella(r, l, 0.1);
@@ -61,8 +77,8 @@ const officeMan = (r: R): Look => {
 };
 const casualMan = (r: R): Look => {
   const l = base(r, false);
-  l.top = pick(r, [TOP.tshirt, TOP.tshirt, TOP.shirt]);
-  l.topC = l.top === TOP.shirt ? pick(r, [...SHIRT_LIGHT, ...TEE.slice(2, 6)]) : pick(r, TEE);
+  l.top = pick(r, [TOP.tshirt, TOP.shortShirt]);
+  l.topC = l.top === TOP.shortShirt ? pick(r, [...SHIRT_LIGHT, ...TEE.slice(2, 6)]) : pick(r, TEE);
   if (chance(r, 0.3)) { l.lower = LOWER.shorts; l.lowerC = pick(r, [...KHAKI, ...JEANS.slice(0, 2)]); }
   else l.lowerC = pick(r, [...TROUSER_DARK, ...JEANS, ...KHAKI]);
   l.hair = pick(r, [HAIR.short, HAIR.curly, HAIR.buzz, HAIR.short]);
@@ -73,7 +89,7 @@ const casualMan = (r: R): Look => {
 const sarongMan = (r: R): Look => {
   const l = base(r, false);
   l.lower = LOWER.sarong; l.lowerC = pick(r, SARONG);
-  if (chance(r, 0.3)) { l.top = TOP.vest; l.topC = 0xf2f0ea; } else { l.top = pick(r, [TOP.shirt, TOP.tshirt]); l.topC = pick(r, [...SHIRT_LIGHT, 0x6f8fb0, 0x7d6b55]); }
+  if (chance(r, 0.3)) { l.top = TOP.vest; l.topC = 0xf2f0ea; } else { l.top = pick(r, [TOP.shortShirt, TOP.shortShirt, TOP.tshirt]); l.topC = pick(r, [...SHIRT_LIGHT, 0x6f8fb0, 0x7d6b55]); }
   l.hair = pick(r, [HAIR.short, HAIR.buzz, HAIR.curly]);
   if (chance(r, 0.2)) l.hairC = pick(r, HAIR_GREY);
   umbrella(r, l, 0.12);
@@ -82,8 +98,8 @@ const sarongMan = (r: R): Look => {
 };
 const sareeLady = (r: R): Look => {
   const l = base(r, true);
-  l.lower = LOWER.longSkirt; l.top = TOP.saree; l.lowerC = pick(r, SAREE); l.topC = chance(r, 0.5) ? l.lowerC : pick(r, BLOUSE);
-  l.hair = pick(r, [HAIR.bun, HAIR.bun, HAIR.bun, HAIR.long]); l.shoe = pick(r, [...SANDALS, 0xc9a24a]);
+  l.lower = LOWER.sareeSkirt; l.top = TOP.saree; l.lowerC = pick(r, SAREE); l.topC = chance(r, 0.5) ? l.lowerC : pick(r, BLOUSE);
+  l.hair = pick(r, [HAIR.bun, HAIR.bun, HAIR.bun, HAIR.long]); l.shoe = pick(r, [...SANDALS, GOLD]);
   umbrella(r, l, 0.28);
   if (chance(r, 0.25)) l.acc |= ACC.shoppingBag;
   if (chance(r, 0.3)) { l.acc |= ACC.shoulderBag; if (!(l.acc & ACC.umbrella)) l.accent = pick(r, BAG); }
@@ -94,7 +110,7 @@ const dressLady = (r: R): Look => {
   l.lower = pick(r, [LOWER.kneeDress, LOWER.longSkirt, LOWER.longSkirt]);
   l.lowerC = pick(r, SAREE);
   l.topC = chance(r, 0.6) ? l.lowerC : pick(r, [...BLOUSE, ...TEE]);
-  l.top = pick(r, [TOP.tshirt, TOP.tshirt, TOP.shirt]);
+  l.top = TOP.blouse;
   l.hair = pick(r, [HAIR.long, HAIR.bob, HAIR.ponytail, HAIR.bun]);
   if (chance(r, 0.4)) l.acc |= ACC.shoulderBag;
   umbrella(r, l, 0.2);
@@ -140,7 +156,7 @@ const tourist = (r: R, fem: boolean): Look => {
   const l = base(r, fem);
   l.skin = pick(r, SKIN_VISITOR); l.hairC = pick(r, HAIR_VISITOR);
   l.height = fem ? 1.58 + r() * 0.16 : 1.7 + r() * 0.18;
-  l.top = fem && chance(r, 0.3) ? TOP.vest : chance(r, 0.25) ? TOP.shirt : TOP.tshirt;
+  l.top = fem && chance(r, 0.3) ? TOP.vest : chance(r, 0.35) ? TOP.shortShirt : TOP.tshirt;
   l.topC = pick(r, [...TEE, 0xf4f4f0, 0x9cc3e4, 0xf2e6c8]);
   if (fem && chance(r, 0.3)) { l.lower = LOWER.kneeDress; l.lowerC = pick(r, [...SAREE, 0xf4f4f0]); }
   else if (chance(r, 0.6)) { l.lower = LOWER.shorts; l.lowerC = pick(r, [...KHAKI, ...JEANS, 0x5d6b4e]); }
@@ -208,7 +224,7 @@ export function kidLook(r: R, school: boolean, fem: boolean): Look {
 /** tourist children get tourist colouring */
 export function visitorKid(r: R, fem: boolean): Look {
   const l = kidLook(r, false, fem);
-  l.skin = pick(r, SKIN_VISITOR); l.hairC = pick(r, HAIR_VISITOR);
+  l.skin = pick(r, SKIN_VISITOR); l.hairC = pick(r, HAIR_VISITOR.filter((c) => c !== 0x9a9a9a));
   if (chance(r, 0.4)) { l.head = HEAD.sunhat; l.accent = pick(r, SUNHAT); }
   return l;
 }

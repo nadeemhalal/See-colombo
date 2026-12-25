@@ -3,8 +3,8 @@ import type { CityData } from '../types';
 import { RoadGraph } from '../traffic/roadGraph';
 import type { Circle } from '../traffic/traffic';
 import type { Collision } from '../world/collision';
-import { personDepthMaterial, personGeometry, personMaterial } from './models';
-import { kidLook, looks, soloLook, visitorKid, type Look } from './looks';
+import { DETAIL_LEVELS, HIP_Y, personDepthMaterial, personGeometry, personMaterial, setPeopleTime, type Wardrobe } from './models';
+import { dress, kidLook, looks, soloLook, visitorKid, type Look } from './looks';
 
 interface Ped {
   /** 0 adult, 1 child (which body) */
@@ -45,8 +45,8 @@ export interface Threat { x: number; z: number; heading: number; speed: number }
 
 // adults and children are two instanced meshes (two draw calls for everyone)
 const ADULTS = 150, KIDS = 40, COUNT = ADULTS + KIDS;
-/** people closer than this (m) get the detailed body and cast shadows */
-const NEAR_DETAIL = 40;
+/** people closer than this (m) get the middle body and cast shadows; the close-up one starts at closeUp */
+const NEAR = 40;
 
 interface Layer {
   mesh: THREE.InstancedMesh;
@@ -58,8 +58,6 @@ interface Layer {
 }
 const SPAWN_MIN = 25, SPAWN_MAX = 170, DESPAWN = 210;
 const PAVE_Y = 0.04;
-/** hip height of the body model (models.ts HIP_Y), for seating */
-const SEAT_HIP = 0.9;
 const R = 0.3;
 const WALK_CLASSES = ['trunk', 'primary', 'secondary', 'tertiary', 'residential', 'service', 'footway'];
 const FOOTWAY = 7;
@@ -76,8 +74,7 @@ export class Pedestrians {
   group = new THREE.Group();
   peds: Ped[] = [];
   graph: RoadGraph;
-  /** per body (adult, child): a detailed layer for people near the player and a simple one, without
-   * shadows, for everyone further away. People who are out are packed into them every frame. */
+  /** per body (adult, child): a layer for each level of detail, the furthest without shadows. People who are out are packed into them every frame. */
   private layers: Layer[][] = [];
   private hash = new Map<number, number[]>();
   private m4 = new THREE.Matrix4();
@@ -87,6 +84,11 @@ export class Pedestrians {
   private qf = new THREE.Quaternion();
   private v = new THREE.Vector3();
   private sc = new THREE.Vector3();
+  private time = 0;
+  /** distance (m) within which people get the close-up body */
+  closeUp = 11;
+  private frustum = new THREE.Frustum();
+  private ball = new THREE.Sphere();
 
   constructor(city: CityData, private collision: Collision, start: THREE.Vector3) {
     this.group.name = 'pedestrians';
@@ -134,6 +136,7 @@ export class Pedestrians {
       if (i === undefined) { i = palette.length; palIndex.set(hex, i); palette.push(hex); }
       return i;
     };
+    for (const g of groups) for (const m of g) dress(rand, m.look, m.kid);
     const perMesh: { look: Look; ped: Ped }[][] = [[], []];
     groups.forEach((g, gi) => {
       const solo = g.length === 1;
@@ -161,11 +164,13 @@ export class Pedestrians {
     perMesh.forEach((list, mi) => {
       const n = list.length;
       for (const { look: l, ped } of list) {
-        ped.attrs = new Float32Array([l.lower, l.top, l.hair, l.head, ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC), ci(l.accent), ci(l.shoe), l.fem, l.stoop, l.acc]);
+        ped.attrs = new Float32Array([l.lower, l.top, l.hair, l.head, ci(l.skin), ci(l.topC), ci(l.lowerC), ci(l.hairC), ci(l.accent), ci(l.shoe), mi === 1 ? l.fem * 0.5 : l.fem, l.stoop, l.acc]);
       }
+      const all = (k: 'lower' | 'top' | 'hair' | 'head') => new Set(list.map(({ look }) => look[k]));
+      const worn: Wardrobe = { lower: all('lower'), top: all('top'), hair: all('hair'), head: all('head'), acc: list.reduce((a, { look }) => a | look.acc, 0) };
       const layers: Layer[] = [];
-      for (const low of [false, true]) {
-        const geo = personGeometry(mi === 1, low);
+      for (let level = 0; level < DETAIL_LEVELS; level++) {
+        const geo = personGeometry(mi === 1, level, worn);
         const dyn = (size: number) => {
           const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size);
           a.setUsage(THREE.DynamicDrawUsage);
@@ -179,7 +184,7 @@ export class Pedestrians {
         geo.setAttribute('aAnim', L.anim);
         const mesh = new THREE.InstancedMesh(geo, mat, n);
         mesh.customDepthMaterial = depth;
-        mesh.castShadow = !low; // far away, a person's shadow is a few pixels
+        mesh.castShadow = level < DETAIL_LEVELS - 1; // far away, a person's shadow is a few pixels
         mesh.receiveShadow = true;
         mesh.frustumCulled = false;
         mesh.count = 0;
@@ -372,8 +377,8 @@ export class Pedestrians {
     const p = this.peds[i];
     if (p.fare !== 2) return;
     p.x = x; p.z = z; p.heading = heading;
-    // seated, the top of the head is about 0.86 above the hips (body model units)
-    p.sy = Math.min(seatY + 0.04 - SEAT_HIP * p.scale, ceiling - (SEAT_HIP + 0.86) * p.scale);
+    // seated, the top of the head is about 0.84 above the hips (body model units)
+    p.sy = Math.min(seatY + 0.07 - HIP_Y * p.scale, ceiling - (HIP_Y + 0.84) * p.scale);
   }
 
   /** the fare gets out at (x, z) and walks off, away from the tuk-tuk at (fromX, fromZ) */
@@ -413,6 +418,7 @@ export class Pedestrians {
   }
 
   /**
+   * camera: people out of its view are not drawn (everyone is, without it).
    * player: where the player (or their tuk-tuk) is; threat: the player's moving tuk-tuk, if any.
    * density: 0..1 share of people out on the streets (fewer at night).
    */
@@ -448,9 +454,10 @@ export class Pedestrians {
     return n;
   }
 
-  update(dt: number, player: THREE.Vector3, playerR: number, view: THREE.Vector3, threat: Threat | null, density = 1, solids: Circle[] = []) {
+  update(dt: number, player: THREE.Vector3, playerR: number, view: THREE.Vector3, threat: Threat | null, density = 1, solids: Circle[] = [], camera?: THREE.Camera) {
     const g = this.graph;
     const active = Math.round(COUNT * density);
+    setPeopleTime(this.time += dt);
     const t = { x: 0, z: 0 };
 
     this.hash.clear();
@@ -644,11 +651,22 @@ export class Pedestrians {
       p.phase += dt * (moving > 0.1 ? 2.4 + moving * 2.6 : 0);
     });
 
-    // write instances: everyone who is out goes into the near or far layer of their body
+    // write instances: everyone who is out goes into the layer for their body and distance
     for (const ls of this.layers) for (const L of ls) { L.n = 0; L.dirty = false; }
+    if (camera) {
+      camera.updateMatrixWorld();
+      this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    }
     for (let i = 0; i < this.peds.length; i++) {
       const p = this.peds[i];
       if (p.edge < 0 && p.fare !== 2) continue;
+      const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (camera) {
+        // room to spare for the camera moving before the frame is drawn, and close by for long shadows
+        this.ball.center.set(p.x, 1, p.z);
+        this.ball.radius = d < NEAR ? 7 : 3;
+        if (!this.frustum.intersectsSphere(this.ball)) continue;
+      }
       {
         this.q.setFromAxisAngle(this.up, p.heading);
         let y = p.fare === 2 ? p.sy : PAVE_Y;
@@ -660,8 +678,7 @@ export class Pedestrians {
         }
         this.m4.compose(this.v.set(p.x, y, p.z), this.q, this.sc.set(p.scale * p.girth, p.scale, p.scale * p.girth));
       }
-      const near = Math.hypot(p.x - player.x, p.z - player.z) < NEAR_DETAIL;
-      const L = this.layers[p.mesh][near ? 0 : 1];
+      const L = this.layers[p.mesh][d < this.closeUp ? 0 : d < NEAR ? 1 : 2];
       const k = L.n++;
       if (L.occ[k] !== i) {
         L.occ[k] = i;

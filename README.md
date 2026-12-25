@@ -18,14 +18,15 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Sri Lankan street look: faded pastel and colonial plaster walls with weather stains, clay tile hip roofs on houses and low buildings, roof parapets, floor ledges, blue and black rooftop water tanks, green shutters on colonial buildings, painted shop signboards and window grilles
 - Ground detail: patched asphalt, concrete pavement slabs, raised kerbs, white edge lines on main roads, sunburnt grass and red laterite soil
 - Lighting: about 4,500 orange sodium street lamps along the roads, lighting the road, pavement, walls, cars and people beneath them through a city-wide light map (light in the world, not glare on the screen); tuk-tuk headlight and glowing head and tail lights on traffic at night; a starry night sky with city glow; a lifted dusk so the street stays readable; soft bloom and a warm colour grade
-- Modelled trees and tuk-tuks: leafy shade trees, coconut palms and a Bajaj-style tuk-tuk made in Blender. The trees near you are detailed and dissolve into a light version further off; soft contact shadows ground every vehicle and person, day and night
+- Modelled trees and vehicles: leafy shade trees, coconut palms, tuk-tuks, cars, vans, buses and two-wheelers made in Blender. The trees near you are detailed and dissolve into a light version further off; soft contact shadows ground every vehicle and person, day and night
 - Photo textures with bumps on roads, pavements, lawns, bare ground, plaster walls and clay roofs, tinted by each surface's own colour
+- Buildings with depth: windows set back into the walls with frames, grilles and curtains, stocked shop interiors, roller shutters, trilingual signboards, sills, copings and air conditioners
 - Loading screen with five illustrated Colombo posters (Lotus Tower, kiribath, metro bus in Fort, Red Mosque, cricket at Galle Face) that drift while the city loads
 - Rotating minimap with street names, full-screen map with click-to-fast-travel
 - Drive anything: tuk-tuks are parked beside the spawn point and near most landmarks, and you can take any vehicle in traffic (saloon, hatchback, SUV, van, bus, metro bus, motorbike, bicycle, e-scooter). The driver climbs out and runs off; vehicles you leave stay where you left them. Each type has its own speed, acceleration, braking, turning circle and weight: a car does about 110 km/h, a bus is slow to start and wide in the turns, two-wheelers lean into corners, the bicycle has no engine noise, and you stand on the e-scooter. Taking vehicles is off near places of worship
-- Traffic on the real road network: tuk-tuks, saloons, Wagon R-style hatchbacks, SUVs, vans, red route buses and white-and-red metro buses (main roads only), motorbikes, bicycles and electric scooters, with riders on the two-wheelers. Vehicles are shaped from side profiles with rounded edges, wheel arches, separate windows, rims, bumpers, mirrors and number plates. Drives on the left, follows one-way streets, keeps a gap to the vehicle ahead, slows at junctions, stops at red traffic lights and honks if you block it. Buses pull in at bus stops
+- Traffic on the real road network: tuk-tuks, saloons, Wagon R-style hatchbacks, SUVs, vans, red route buses and white-and-red metro buses (main roads only), motorbikes, bicycles and electric scooters, with riders on the two-wheelers. Every type has a detailed model for when you drive it and a light one for traffic, with curved bodies, recessed windows and lamps, wheel arches, spoked or steel wheels, door gaps, mirrors and number plates. Drives on the left, follows one-way streets, keeps a gap to the vehicle ahead, slows at junctions, stops at red traffic lights and honks if you block it. Buses pull in at bus stops
 - Street furniture from OpenStreetMap: about 170 bus shelters (and signs where there's no room for one), canopies at bus stations, traffic lights at about 75 signalled junctions and crossings (green, amber, red cycles), and raised platforms with canopies, benches and name boards at the railway stations
-- Pedestrians on the pavements, with jointed bodies (knees, elbows, hips) and faces: office workers, men in sarongs, women in sarees, dresses or hijabs, Gen Z groups in hoodies and caps, tourists with sun hats, cameras and backpacks, older people walking slower with a stoop, and school children in white uniforms. Some carry umbrellas, phones or shopping bags. Families, tourist couples, friends and school kids walk together, and scatter together if one of them is hit. They walk, stop and stand by the road, cross side streets, step around you, and jump out of the way of your tuk-tuk. Traffic stops for them. Fewer people are out late at night
+- Pedestrians on the pavements, modelled in Blender with proper faces, hands and clothes (shirts, pleated sarees, sarongs, skirts that swing as they walk) and slightly different faces; they look about when they stand still: office workers, men in sarongs, women in sarees, dresses or hijabs, Gen Z groups in hoodies and caps, tourists with sun hats, cameras and backpacks, older people walking slower with a stoop, and school children in white uniforms. Some carry umbrellas, phones or shopping bags. Families, tourist couples, friends and school kids walk together, and scatter together if one of them is hit. They walk, stop and stand by the road, cross side streets, step around you, and jump out of the way of your tuk-tuk. Traffic stops for them. Fewer people are out late at night
 - Coastal line trains between Maradana and the south edge of the map, through Colombo Fort, Secretariat Halt, Kompannavidiya, Kollupitiya and Bambalapitiya. Two trains, one each way, on the left-hand track. They stop at every station for 25 seconds, sound the horn when leaving, and stop and sound the horn if you or a car are on the line. Board at any stopped train's door (E), ride standing in the doorway, and get off at any stop
 - Fighting and crashes: punch with F or the left mouse button and people are knocked down, lie there, then get up and run off. Hit people with the tuk-tuk at speed and they go down too. Ramming traffic shares momentum by mass: a bicycle or scooter is thrown aside and falls over, a car is shoved and spun, a bus barely moves and stops you dead. Crashed vehicles slide to a halt and then rejoin traffic. None of this works within 120 m of the Red Mosque, Gangaramaya Temple or Seema Malaka (places of worship are exploration only)
 - Aircraft overhead: airliners crossing high on the Bandaranaike approach and departure routes, and a lower turboprop, with navigation lights and strobes at night
@@ -71,15 +72,17 @@ npm run model -- --anims "<path>\AnimationLibrary_Godot_Standard.glb" --body "<p
 
 The script keeps only the needed clips, maps the animation bones (Rigify `DEF-` names) onto the body's Unreal-style names (`pelvis`, `upperarm_l`, ...), merges the hair onto the body's skeleton, and shrinks textures to 1K WebP. To use your own character, rig it to either bone naming scheme and pass it as `--body`. Clip names the game looks for are listed in [src/player/riggedCharacter.ts](src/player/riggedCharacter.ts). Credits are in [public/models/CREDITS.txt](public/models/CREDITS.txt).
 
-### Trees and tuk-tuk
+### Trees, vehicles and people
 
-`trees.glb`, `foliage.webp`, `tuktuk.glb` and `tuktuk-traffic.glb` in `public/models` (about 0.8 MB together) are committed, so you only need Blender 5 to change them. They are original work, made entirely by the scripts in [scripts/blender](scripts/blender):
+`trees.glb`, `foliage.webp` and the vehicles (`<name>.glb` to drive, `<name>-traffic.glb` for traffic) in `public/models` are committed (about 7 MB together; the 4.9 MB of detailed cars, buses and bikes loads in the background after the start), so you only need Blender 5 to change them. They are original work, made entirely by the scripts in [scripts/blender](scripts/blender):
 
 ```powershell
 npm run scenery
 ```
 
-Add `atlas` (leaf and bark texture), `trees` or `tuktuk` after `--` to rebuild one part. Set the `BLENDER` environment variable if Blender isn't in its usual place. Vehicle colours and finishes are set by material name in `FINISH` in [src/traffic/models.ts](src/traffic/models.ts).
+`people.bin` (1.2 MB) holds every outfit, hairstyle and accessory for the pedestrians in three levels of detail; `people.py` makes it around the CC0 body in `player.glb`, and [src/people/models.ts](src/people/models.ts) explains its layout. Who wears what is in [src/people/looks.ts](src/people/looks.ts).
+
+Add `atlas` (leaf and bark texture), `trees`, `people`, `tuktuk`, `vehicles` or one vehicle (`car`, `hatch`, `suv`, `van`, `bus`, `metrobus`, `moto`, `bicycle`, `escooter`) after `--` to rebuild one part. If a model file is missing, the game falls back to a simple shape built in code. Set the `BLENDER` environment variable if Blender isn't in its usual place. Vehicle colours and finishes are set by material name in `FINISH` in [src/traffic/models.ts](src/traffic/models.ts).
 
 ### Surface textures
 
@@ -90,6 +93,12 @@ npm run textures
 ```
 
 How many metres each one covers is set by `TILE` in [src/world/surfaceTextures.ts](src/world/surfaceTextures.ts).
+
+The shop signs (`public/textures/signs.webp`) are drawn by [scripts/build-signs.ts](scripts/build-signs.ts), where the names can be changed; the shop names are invented. Rebuild with:
+
+```powershell
+npm run signs
+```
 
 ### Loading-screen posters
 
@@ -137,8 +146,9 @@ scripts/            map data pipeline (Node, run with tsx)
   fetch-osm.ts      Overpass download
   build-city.ts     OSM -> city.json, filler buildings, trees, landmarks
   build-player.ts   rigged body + hair + animation clips -> public/models/player.glb
-  build-scenery.ts  Blender scripts in scripts/blender -> trees and tuk-tuk in public/models
+  build-scenery.ts  Blender scripts in scripts/blender -> trees, vehicles and people in public/models
   build-textures.ts Poly Haven photo textures -> public/textures
+  build-signs.ts    shop signs in English, Sinhala and Tamil -> public/textures
   build-posters.ts  loading-screen posters -> public/loading (needs Blender)
 src/
   types.ts          city.json format (shared by scripts and game)
@@ -180,7 +190,7 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 - On integrated graphics (e.g. Intel Iris Xe) the game starts on Low quality: 1x resolution, FXAA instead of multisampling, smaller shadow map. Distant people, trees and street furniture are drawn simpler and without shadows, which keeps a typical frame around 300 draw calls and 2.2M triangles. Expect 30 to 60 fps there; press G for High on a stronger GPU.
 - The map file (public/data/city.json, 9 MB, about 3 MB compressed) is loaded in one go at start; it is not streamed yet.
 - Lamp light is painted at about 2.5 m per pixel, so pools are soft rather than sharp-edged.
-- Only the tuk-tuk and trees are Blender models so far; the other vehicles are simple shapes built in code. Windows, frames and shop signs are painted onto flat walls, and distant building stand-ins have no photo textures.
+- Vehicle windows are dark glass with nothing modelled behind them (the player is hidden while inside a closed vehicle), wheels don't turn, and the train is still a simple shape built in code. Pedestrians have no facial animation, and their clothes are one plain colour each (no prints or checks). Window recesses and shop interiors are an effect in the wall shader, so you can look in but not walk in, and distant building stand-ins are plain boxes.
 - Buildings are still built from OSM footprints, so a whole block mapped as one footprint is split into shop plots only along its street side. Awnings, verandah columns and balconies are visual only (you walk through the posts). Building shapes come from OSM alone; better footprints and heights (Overture, Google Open Buildings) would need a data download.
 - Dewatagaha Mosque and Kayman's Gate are not mapped in OSM by name, so their landmark points are placed by hand and are approximate. Port City is mostly unbuilt in OSM.
 - Independence Memorial Hall and the other new landmarks are OSM footprints with the usual procedural styling, not hand-made models.

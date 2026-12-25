@@ -15,6 +15,7 @@
     "model": "tsx scripts/build-player.ts",
     "scenery": "tsx scripts/build-scenery.ts",
     "textures": "tsx scripts/build-textures.ts",
+    "signs": "tsx scripts/build-signs.ts",
     "posters": "tsx scripts/build-posters.ts"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
 // Rebuilds the modelled scenery in public/models from the Blender scripts in scripts/blender.
 //
 //   npm run scenery            everything
-//   npm run scenery -- trees   just the trees (or: atlas, tuktuk)
+//   npm run scenery -- trees   just the trees (or: atlas, tuktuk, people, vehicles, or one vehicle: car, bus ...)
 //
 // Needs Blender 5 (https://www.blender.org). Set BLENDER to its path if it is not in the usual place.
 // The game itself never needs Blender: the built files are committed.
@@ -64,11 +64,26 @@ async function atlas() {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
+const VEHICLES = ['car', 'hatch', 'suv', 'van', 'bus', 'metrobus', 'moto', 'bicycle', 'escooter'];
+/** the detailed model the player drives and the light one for traffic */
+const vehicle = async (v: string) => {
+  await script('vehicles.py', v, 'full', join(OUT, `${v}.glb`));
+  await script('vehicles.py', v, 'traffic', join(OUT, `${v}-traffic.glb`));
+};
+/** three at a time: each one keeps a processor core busy */
+const vehicles = async () => {
+  const left = [...VEHICLES];
+  await Promise.all([0, 1, 2].map(async () => { while (left.length) await vehicle(left.shift()!); }));
+};
+
 const jobs: Record<string, () => Promise<unknown>> = {
   atlas,
   trees: () => script('trees.py', 'meshes', join(OUT, 'trees.glb')),
   tuktuk: () => Promise.all([script('tuktuk.py', 'full', join(OUT, 'tuktuk.glb')), script('tuktuk.py', 'traffic', join(OUT, 'tuktuk-traffic.glb'))]),
+  people: () => script('people.py', join(OUT, 'player.glb'), join(OUT, 'people.bin')),
+  vehicles,
 };
+const single = Object.fromEntries(VEHICLES.map((v) => [v, () => vehicle(v)]));
 const want = process.argv.slice(2);
-for (const w of want) if (!jobs[w]) throw new Error(`Unknown part "${w}". Choose from: ${Object.keys(jobs).join(', ')}`);
-await Promise.all((want.length ? want : Object.keys(jobs)).map((k) => jobs[k]()));
+for (const w of want) if (!jobs[w] && !single[w]) throw new Error(`Unknown part "${w}". Choose from: ${[...Object.keys(jobs), ...VEHICLES].join(', ')}`);
+await Promise.all((want.length ? want : Object.keys(jobs)).map((k) => (jobs[k] ?? single[k])()));

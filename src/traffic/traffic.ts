@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoadGraph } from './roadGraph';
-import { VEHICLE_TYPES, vehicleMaterial, type VehicleType } from './models';
+import { VEHICLE_TYPES, trafficShape, vehicleMaterial, type VehicleType } from './models';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 
 export interface Circle { x: number; z: number; r: number }
@@ -55,7 +55,7 @@ export class Traffic {
     this.group.name = 'traffic';
     const counts = VEHICLE_TYPES.map((t) => Math.round(t.weight * COUNT));
     VEHICLE_TYPES.forEach((t, ti) => {
-      const mesh = new THREE.InstancedMesh(t.geo(), vehicleMaterial(), counts[ti]);
+      const mesh = new THREE.InstancedMesh(trafficShape(t), vehicleMaterial(), counts[ti]);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       // instances move every frame: the bounds are refreshed after each update so whole types out of view are skipped

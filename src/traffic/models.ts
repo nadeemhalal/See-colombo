@@ -220,10 +220,15 @@ const FINISH: Record<string, { hex: number; rough?: number; metal?: number }> = 
   dark: { hex: 0x2b2c2e, rough: 0.2 }, tyre: { hex: 0x1b1b1c, rough: 0.42 }, chrome: { hex: 0xc4c8cc, rough: -0.3, metal: 0.8 },
   rim: { hex: 0xb4b8bc, rough: -0.15, metal: 0.45 }, seat: { hex: 0x5a2a20, rough: 0.1 }, floor: { hex: 0x3c3d3e, rough: 0.4 },
   head: { hex: HEAD, rough: -0.35 }, tail: { hex: TAIL, rough: -0.3 }, amber: { hex: 0xd9780f, rough: -0.3 }, plate: { hex: PLATE },
+  lamp: { hex: 0xc3ccd2, rough: -0.4, metal: 0.45 }, white: { hex: 0xf0f0ee, rough: -0.15 }, yellow: { hex: 0xe8b81e, rough: -0.1 },
+  red: { hex: 0xc8102e, rough: -0.24 }, led: { hex: 0xffa31a }, black: { hex: 0x101112, rough: 0.1 },
+  skin: { hex: SKIN, rough: 0.2 }, shirt: { hex: 0x5b7390, rough: 0.42 }, trousers: { hex: 0x2f3542, rough: 0.42 },
+  helmet: { hex: 0x202124, rough: -0.2 }, hair: { hex: 0x17120f, rough: 0.35 }, shoe: { hex: 0x1c1a19, rough: 0.2 },
 };
 
-let tukModel: Part | null = null;
-let tukTraffic: Part | null = null;
+/** Modelled vehicles by type name: the detailed one the player drives, and the light one for traffic. */
+const detailed = new Map<string, Part>();
+const light = new Map<string, Part>();
 
 /** One geometry with the vehicle material's attributes from a Blender model. */
 async function loadModel(url: string): Promise<Part | null> {
@@ -262,14 +267,33 @@ async function loadModel(url: string): Promise<Part | null> {
   }
 }
 
-/** Load the modelled vehicles: call before building traffic. Whatever fails keeps its simple built-in shape. */
+/**
+ * Load the modelled vehicles: call before building traffic. Whatever fails keeps its simple built-in shape.
+ * Only the light ones and the player's tuk-tuk are waited for; the other detailed ones follow in the background.
+ */
 export async function loadVehicleModels(base: string) {
-  [tukModel, tukTraffic] = await Promise.all([loadModel(`${base}tuktuk.glb`), loadModel(`${base}tuktuk-traffic.glb`)]);
+  const load = async (into: Map<string, Part>, name: string, file: string) => {
+    const g = await loadModel(`${base}${file}.glb`);
+    if (g) into.set(name, g);
+  };
+  await Promise.all([load(detailed, 'tuktuk', 'tuktuk'), ...VEHICLE_TYPES.map((t) => load(light, t.name, `${t.name}-traffic`))]);
+  void (async () => {
+    for (const t of VEHICLE_TYPES) if (!detailed.has(t.name)) await load(detailed, t.name, t.name);
+  })();
+}
+
+/** the shape for traffic (with a rider on the two-wheelers) */
+export const trafficShape = (t: VehicleType): Part => light.get(t.name) ?? t.geo();
+/** the shape for the player to drive; `final` is false while the detailed one is still loading */
+export function drivenShape(t: VehicleType): { geo: Part; final: boolean } {
+  const g = detailed.get(t.name);
+  if (g) return { geo: g, final: true };
+  // the light two-wheelers have a rider on them, so those fall back to the simple shape
+  return { geo: t.bare ? t.bare() : trafficShape(t), final: false };
 }
 
 /** Bajaj-style three-wheeler. Seat top for the driver is at y = 0.86, z = 0.32. */
 export function tukTuk(): Part {
-  if (tukTraffic) return tukTraffic;
   const parts: Part[] = [
     slab([[-1.18, 0.32], [-1.2, 0.5], [1.0, 0.5], [1.05, 0.36], [0.95, 0.3]], 1.16, WHITE, { bevel: 0.03 }), // floor pan
     slab([[-1.25, 0.5], [-1.3, 0.72], [-1.22, 1.05], [0.25, 1.05], [0.36, 0.8], [0.3, 0.5]], 1.28, WHITE, { bevel: 0.07 }), // rear tub
@@ -548,9 +572,9 @@ export interface VehicleType {
   name: string;
   /** what the HUD calls it */
   label: string;
-  /** with rider (traffic) */
+  /** simple built-in shape, used if the model cannot be loaded; with rider (traffic) */
   geo: () => Part;
-  /** without rider, for the player to drive (defaults to geo) */
+  /** the same without rider, for the player to drive (defaults to geo) */
   bare?: () => Part;
   len: number;
   width: number;
@@ -565,7 +589,7 @@ export interface VehicleType {
 }
 
 export const VEHICLE_TYPES: VehicleType[] = [
-  { name: 'tuktuk', label: 'tuk-tuk', geo: tukTuk, bare: () => tukModel ?? tukTuk(), len: 2.6, width: 1.32, maxSpeed: 11, weight: 0.4, mass: 0.45,
+  { name: 'tuktuk', label: 'tuk-tuk', geo: tukTuk, len: 2.6, width: 1.32, maxSpeed: 11, weight: 0.4, mass: 0.45,
     colors: [0xb3201e, 0x1f7a3a, 0x1b4f9c, 0xe0b400, 0x5a1a1a, 0x1c1c1c, 0x3c8fd6, 0x7a1f6b] },
   { name: 'car', label: 'car', geo: car, len: 4.4, width: 1.78, maxSpeed: 13, weight: 0.09, mass: 1.25,
     colors: [0xf2f2f2, 0xb8bcc0, 0x1a1a1a, 0x5d6166, 0x8c1c1c, 0x1f3f75, 0xe8e2d0] },
@@ -622,9 +646,9 @@ export const vehicleMaterial = () => {
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( mix(vec3(1.0), diffuse, vTint), opacity );')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (vGlow > 0.5 && vGlow < 1.5) totalEmissiveRadiance += vec3(1.0, 0.92, 0.75) * (0.1 + 1.3 * uNight);
-        else if (vGlow > 1.5) totalEmissiveRadiance += vec3(1.0, 0.06, 0.03) * (0.04 + 1.1 * uNight);`);
+        else if (vGlow > 1.5) totalEmissiveRadiance += vec3(1.0, 0.015, 0.012) * (0.04 + 0.62 * uNight);`);
   };
-  m.customProgramCacheKey = () => 'vehicle-glow-v3';
+  m.customProgramCacheKey = () => 'vehicle-glow-v4';
   addLampLight(m);
   return m;
 };

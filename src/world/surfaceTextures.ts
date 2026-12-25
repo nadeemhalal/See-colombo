@@ -50,6 +50,9 @@ export function useTextures(uniforms: Record<string, THREE.IUniform>, names: Sur
   return glsl;
 }
 
+/** the sheet of shop signs (scripts/build-signs.ts): 2 columns x 16 rows */
+export const signSheet = () => uniform('signs', true);
+
 /**
  * GLSL that samples one texture. rel is the position relative to the camera, so coordinates stay small
  * and sharp kilometres from the city's origin. Sets sCol (colour factor averaging 1) and sNor (the bump

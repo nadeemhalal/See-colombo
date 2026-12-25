@@ -31,6 +31,7 @@ import { RoadGraph } from './traffic/roadGraph';
 import { Traffic, type Agent, type Circle } from './traffic/traffic';
 import { TukTuk, Vehicle } from './player/vehicle';
 import { Pedestrians, streetDensity } from './people/pedestrians';
+import { loadPeople } from './people/models';
 import { Trains, type Door } from './trains/trains';
 import { Sound } from './audio';
 
@@ -136,12 +137,14 @@ async function main() {
   // traffic and tuk-tuks
   setLoading('Starting the traffic and people…', 0.82);
   await nextFrame();
-  await loadVehicleModels(`${import.meta.env.BASE_URL}models/`);
+  await Promise.all([loadVehicleModels(`${import.meta.env.BASE_URL}models/`), loadPeople(`${import.meta.env.BASE_URL}models/`)]);
   const graph = new RoadGraph(city);
   const gf = city.landmarks.find((l) => l.id === 'gallefacegreen');
   const traffic = new Traffic(graph, new THREE.Vector3(gf?.x ?? 0, 0, gf?.z ?? 0));
   scene.add(traffic.group);
   const peds = new Pedestrians(city, collision, new THREE.Vector3(gf?.x ?? 0, 0, gf?.z ?? 0));
+  const crowdDetail = () => { peds.closeUp = quality === 'high' ? 14 : 6; };
+  crowdDetail();
   scene.add(peds.group);
   const trains = new Trains(city);
   scene.add(trains.group);
@@ -238,6 +241,7 @@ async function main() {
     v.speed = 0;
     driving = null;
     character.seated = false;
+    character.root.visible = true;
     taxi.leftVehicle();
   };
   const getIn = (v: Vehicle) => {
@@ -410,6 +414,7 @@ async function main() {
       quality = quality === 'high' ? 'low' : 'high';
       saveQuality(quality);
       applyQuality(quality, renderer, post, env.sun);
+      crowdDetail();
       $('banner').textContent = `Graphics: ${quality === 'high' ? 'High' : 'Low'}`;
       $('banner').classList.add('show');
       outfitBannerT = 2;
@@ -500,6 +505,7 @@ async function main() {
 
     if (driving) {
       character.root.position.copy(driving.seat());
+      character.root.visible = !driving.h.closed;
       character.root.rotation.y = driving.heading;
     } else if (riding && ridePose) {
       // standing in the open doorway, looking out
@@ -526,7 +532,7 @@ async function main() {
     const myR = driving ? Math.min(driving.reach, 1.6) : 0.45;
     furniture.update(dt, env.night);
     traffic.update(dt, driving ? driving.pos : player.pos, myR, camFwd, others.concat(people, mine));
-    peds.update(dt, driving ? driving.pos : player.pos, myR, camFwd, driving && { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed }, streetDensity(minutes / 60), others.slice(0, trainCount).concat(mine));
+    peds.update(dt, driving ? driving.pos : player.pos, myR, camFwd, driving && { x: driving.pos.x, z: driving.pos.z, heading: driving.heading, speed: driving.speed }, streetDensity(minutes / 60), others.slice(0, trainCount).concat(mine), camera);
     // the trains watch for the player and cars on the line
     const onLine: Circle[] = riding ? [] : driving ? driving.circles() : [{ x: player.pos.x, z: player.pos.z, r: 0.45 }];
     traffic.circles(onLine);
@@ -542,6 +548,7 @@ async function main() {
 
     env.update(minutes, dayOfYear, player.pos, camera.position);
     buildings.setNight(env.night);
+    buildings.setSun(env.sunDir);
     // stream building detail around you (more per frame when you're moving fast), cull far trees and lamps
     const focus = driving ? driving.pos : player.pos;
     buildings.update(focus.x, focus.z, driving && Math.abs(driving.speed) > 15 ? 2 : 1);

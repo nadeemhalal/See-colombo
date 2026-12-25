@@ -5,3 +5,4 @@ data/raw
 .env.*
 !.env.example
 .claude
+__pycache__/

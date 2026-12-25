@@ -7,7 +7,16 @@ License: CC0 1.0 Universal (public domain). No attribution required; credited wi
 Built with: npm run model -- --anims <AnimationLibrary_Godot_Standard.glb>
   --body <Superhero_Male_FullBody.gltf> --part <Hair_SimpleParted.gltf>
 
-trees.glb, foliage.webp, tuktuk.glb, tuktuk-traffic.glb
+trees.glb, foliage.webp, and all the vehicles (tuktuk, car, hatch, suv, van, bus, metrobus, moto,
+bicycle, escooter, each with a -traffic version)
 
 Original work, made for this project by the scripts in scripts/blender. No outside assets.
+The vehicles are generic shapes, not copies of a particular make, and carry no badges.
 Built with: npm run scenery
+
+
+people.bin
+
+Heads, hands, arms, legs, feet and one hairstyle are reshaped from the Quaternius models above (CC0 1.0).
+Clothes, other hair and accessories are original work by scripts/blender/people.py.
+Built with: npm run scenery -- people
