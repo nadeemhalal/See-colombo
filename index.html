@@ -2,7 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="See Colombo" />
+    <meta name="theme-color" content="#160e1e" />
+    <meta name="description" content="Walk, drive and fly around a 3D Colombo built from real map data." />
     <title>See Colombo</title>
   </head>
   <body>
@@ -63,7 +68,8 @@
     <div id="start">
       <div class="panel">
         <div class="title" id="start-title">See Colombo</div>
-        <div class="sub" id="start-sub">You start on Galle Face Green, next to a tuk-tuk. Press any key to play.</div>
+        <div class="sub" id="start-sub">You start on Galle Face Green, next to a tuk-tuk. <span class="k">Press any key to play.</span><span class="t">Tap to play.</span></div>
+        <div class="fingers">Left thumb moves and steers. Drag anywhere else to look. Two fingers zoom. Buttons on the right change with what you are doing, and ☰ has everything else.</div>
         <div class="keys">
           <span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Shift</b> sprint</span>
           <span><b>Space</b> jump / climb</span><span><b>C</b> walk</span><span><b>M</b> map &amp; fast travel</span>
@@ -96,6 +102,7 @@
 
     <div id="bigmap">
       <canvas id="bigmap-canvas"></canvas>
+      <button id="map-close" type="button">Close map</button>
       <div class="hint">Drag to move · Wheel to zoom · Click to fast travel · M to close</div>
     </div>
 

@@ -167,3 +167,75 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
   #start .keys { grid-template-columns: repeat(2, 1fr); }
   #help { display: none; }
 }
+
+/* ---------- fingers ---------- */
+#touch, .fingers, #start .t, #map-close { display: none; }
+body.touch { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px); --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px); }
+body.touch #game { height: 100dvh; }
+body.touch #touch.show { display: block; position: fixed; inset: 0; z-index: 4; touch-action: none; }
+#touch button {
+  appearance: none; border: 1.5px solid rgba(255, 255, 255, 0.35); background: rgba(16, 18, 22, 0.5); color: var(--ink); font: 600 14px/1 inherit; font-family: inherit;
+  border-radius: 999px; touch-action: none; padding: 0; user-select: none; -webkit-user-select: none;
+}
+#touch button.held, #touch button:active { background: rgba(242, 179, 61, 0.85); color: #16181c; }
+#touch .stick { position: absolute; left: calc(84px + var(--l)); bottom: calc(24px + var(--b)); width: 104px; height: 104px; margin-left: -52px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.35); background: rgba(16, 18, 22, 0.28); pointer-events: none; opacity: 0.6; }
+#touch .stick.on { margin-top: -52px; opacity: 1; }
+#touch .stick i { position: absolute; left: 28px; top: 28px; width: 48px; height: 48px; border-radius: 50%; background: rgba(244, 241, 234, 0.75); }
+#touch .pad { position: absolute; right: calc(16px + var(--r)); bottom: calc(28px + var(--b)); display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: flex-end; justify-content: flex-start; gap: 12px; width: 172px; pointer-events: none; }
+#touch .pad button { width: 62px; height: 62px; pointer-events: auto; }
+#touch .pad button.big { width: 78px; height: 78px; font-size: 16px; }
+#touch .act { display: none; position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(30px + var(--b)); min-height: 48px; max-width: 46vw; padding: 0 20px; background: var(--accent); color: #16181c; border-color: transparent; font-size: 15px; }
+#touch .act.show { display: block; }
+#touch .more { position: absolute; right: calc(12px + var(--r)); top: calc(10px + var(--t)); width: 44px; height: 44px; font-size: 19px; }
+#touch .menu { display: none; position: absolute; right: calc(12px + var(--r)); top: calc(62px + var(--t)); max-height: calc(100dvh - 80px); overflow-y: auto; background: rgba(16, 18, 22, 0.9); border-radius: 14px; padding: 8px; flex-direction: column; gap: 4px; z-index: 2; }
+#touch .menu.open { display: flex; }
+#touch .menu button { border: 0; background: transparent; text-align: left; padding: 13px 14px; border-radius: 8px; font-size: 15px; touch-action: pan-y; }
+#touch:not(.taxi) .menu button:nth-last-child(2) { display: none; }
+
+body.touch #prompt, body.touch #mousehint, body.touch #help, body.touch #start .keys, body.touch #start .k, body.touch #loading.ready .keys, body.touch #bigmap .hint { display: none; }
+body.touch #start .t { display: inline; }
+body.touch .fingers { display: block; font-size: 15px; line-height: 1.5; }
+body.touch #start .panel { margin: 16px; padding: 22px; }
+body.touch #minimap { left: calc(12px + var(--l)); top: calc(10px + var(--t)); bottom: auto; width: 104px !important; height: 104px !important; pointer-events: auto; }
+body.touch #loc { left: calc(126px + var(--l)); top: calc(12px + var(--t)); max-width: 40vw; }
+body.touch #loc-road { font-size: 16px; }
+body.touch #loc-area { font-size: 11px; }
+body.touch #topright { right: calc(66px + var(--r)); top: calc(10px + var(--t)); }
+body.touch #clock { font-size: 17px; }
+body.touch #found, body.touch #money { font-size: 12px; }
+body.touch #speed { right: auto; left: 50%; bottom: calc(84px + var(--b)); transform: translateX(-50%); text-align: center; }
+body.touch #speed-val { font-size: 32px; }
+body.touch #speed .drive-keys { font-size: 12px; opacity: 0.95; }
+body.touch #card { bottom: auto; top: calc(122px + var(--t)); }
+body.touch #job { top: calc(64px + var(--t)); }
+body.touch #banner { font-size: 24px; text-align: center; width: 90vw; top: 26%; }
+body.touch #attrib { right: auto; left: 50%; transform: translateX(-50%); bottom: calc(4px + var(--b)); font-size: 10px; white-space: nowrap; }
+body.touch #lift { bottom: auto; top: 50%; transform: translate(-50%, -50%); max-height: 80dvh; overflow-y: auto; touch-action: pan-y; }
+body.touch #lift.show { pointer-events: auto; }
+body.touch #lift span { padding: 11px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); }
+body.touch #bigmap-canvas { touch-action: none; }
+body.touch #map-close { display: block; position: absolute; right: calc(12px + var(--r)); top: calc(12px + var(--t)); min-height: 46px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--accent); color: #16181c; font: 600 15px/1 system-ui, sans-serif; }
+@media (orientation: portrait) {
+  body.touch #speed { bottom: calc(196px + var(--b)); }
+  body.touch #touch .act { bottom: calc(142px + var(--b)); max-width: 70vw; }
+  body.touch #loc { max-width: 34vw; }
+  body.touch #job { top: calc(126px + var(--t)); }
+  body.touch #card { top: calc(190px + var(--t)); }
+}
+@media (max-height: 460px) {
+  #loading .caption p + p { display: none; }
+}
+@media (orientation: landscape) {
+  body.touch #card { left: calc(12px + var(--l)); top: calc(124px + var(--t)); width: 270px; padding: 8px 12px; transform: translateY(12px); }
+  body.touch #card.show { transform: none; }
+  body.touch #card-title { font-size: 14px; }
+  body.touch #card-info { font-size: 12px; }
+}
+body.touch:has(#lift.show) #job { visibility: hidden; }
+#touch .menu { scrollbar-width: none; }
+@media (orientation: landscape) { #touch .menu.open { display: grid; grid-template-columns: 1fr 1fr; } }
+@media (orientation: portrait) {
+  body.touch #touch .act { bottom: calc(222px + var(--b)); }
+  body.touch #speed { bottom: calc(282px + var(--b)); }
+  body.touch #banner { top: 38%; }
+}

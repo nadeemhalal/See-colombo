@@ -1,3 +1,4 @@
+import { PHONE } from './device';
 import type { CityData, Flat } from '../types';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
 import type { LandMask } from '../world/landmask';
@@ -10,7 +11,7 @@ export interface RoadLabel { x: number; z: number; a: number; n: string; major: 
 /** Pre-renders the whole city to one canvas, used by both the minimap and the full map. */
 export function renderCityMap(city: CityData, mask: LandMask) {
   const { minX, minZ, maxX, maxZ } = city.bounds;
-  MAP_MPP = Math.max(2, Math.sqrt(((maxX - minX) * (maxZ - minZ)) / 13e6));
+  MAP_MPP = Math.max(2, Math.sqrt(((maxX - minX) * (maxZ - minZ)) / (PHONE ? 6e6 : 13e6)));
   const W = Math.ceil((maxX - minX) / MAP_MPP), H = Math.ceil((maxZ - minZ) / MAP_MPP);
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;

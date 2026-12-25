@@ -20,6 +20,10 @@ export class Input {
    * S cancels it.
    */
   autoRun = false;
+  /** the thumb stick on a touch screen, -1 to 1 */
+  stick = { f: 0, r: 0 };
+  /** played with fingers: there is no mouse to capture */
+  touch = false;
 
   constructor(private el: HTMLElement) {
     window.addEventListener('keydown', (e) => {
@@ -38,14 +42,23 @@ export class Input {
       this.locked = document.pointerLockElement === this.el;
     });
     document.addEventListener('mousemove', (e) => {
-      if (!this.locked && !this.free) return;
+      if (this.touch || (!this.locked && !this.free)) return;
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
     });
     el.addEventListener('wheel', (e) => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
   }
 
+  /** press or release a key from an on-screen button */
+  hold(code: string, on: boolean) {
+    if (!on) { this.down.delete(code); return; }
+    if (!this.down.has(code)) this.pressed.add(code);
+    this.down.add(code);
+  }
+  tap(code: string) { this.pressed.add(code); if (code === 'KeyJ') { this.down.add(code); setTimeout(() => this.down.delete(code), 120); } }
+
   lock() {
+    if (this.touch) return;
     try { this.el.requestPointerLock()?.catch?.(() => {}); } catch { /* ignore */ }
   }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
@@ -57,7 +70,7 @@ export class Input {
   axis() {
     const f = (this.isDown('KeyW') || this.autoRun ? 1 : 0) - (this.isDown('KeyS') ? 1 : 0);
     const r = (this.isDown('KeyD') ? 1 : 0) - (this.isDown('KeyA') ? 1 : 0);
-    return { f, r };
+    return { f: f || this.stick.f, r: r || this.stick.r };
   }
 
   /** arrow keys: turn the camera, so you can look around while moving (touchpads switch off while typing) */

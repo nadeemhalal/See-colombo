@@ -18,7 +18,7 @@ import { Environment } from './world/environment';
 import { StreetLights } from './world/streetlights';
 import { Planes } from './world/planes';
 import { Post } from './world/post';
-import { detectQuality, applyQuality, saveQuality } from './world/quality';
+import { detectQuality, applyQuality, saveQuality, easePhone } from './world/quality';
 import { setVehicleNight, VEHICLE_TYPES, loadVehicleModels } from './traffic/models';
 import { StreetFurniture } from './world/streetFurniture';
 import { Input } from './player/input';
@@ -30,6 +30,7 @@ import { renderCityMap } from './ui/mapRender';
 import { Minimap } from './ui/minimap';
 import { BigMap } from './ui/bigmap';
 import { Hud } from './ui/hud';
+import { TouchControls } from './ui/touch';
 import { Taxi } from './game/taxi';
 import { RoadGraph } from './traffic/roadGraph';
 import { Traffic, HARD_HIT, type Agent, type Circle } from './traffic/traffic';
@@ -132,6 +133,7 @@ async function main() {
 
   // player
   const input = new Input(canvas);
+  const touch = new TouchControls(input);
   // the rigged model if public/models/player.glb is there, otherwise the built-in shape figure
   setLoading('Dressing the player…', 0.72);
   const character: PlayerFigure = (await RiggedCharacter.load(`${import.meta.env.BASE_URL}models/player.glb`)) ?? new Character();
@@ -417,7 +419,7 @@ async function main() {
   // overlays
   const start = $('start');
   const loading = $('loading');
-  setLoading('Press any key to start', 1);
+  setLoading(touch.active ? 'Tap to play' : 'Press any key to start', 1);
   loading.classList.add('ready');
   // pause: Esc pauses and Esc resumes; any key (or a click) starts the game, so no clicking is needed
   let started = false;
@@ -429,7 +431,7 @@ async function main() {
     start.classList.toggle('show', p);
     if (started) {
       $('start-title').textContent = 'Paused';
-      $('start-sub').textContent = 'Press Esc to continue';
+      $('start-sub').textContent = touch.active ? 'Tap to continue' : 'Press Esc to continue';
     }
     const playing = !p && !bigmap.open;
     input.free = playing;
@@ -443,9 +445,17 @@ async function main() {
       loading.classList.add('hidden');
       setTimeout(() => loading.remove(), 700);
     }
+    if (!started && touch.active) {
+      // more room to play, where the browser allows it (iPhones don't)
+      document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+    }
     started = true;
     setPaused(false);
   };
+  touch.onPause = () => setPaused(true);
+  $('map-close').addEventListener('click', () => input.tap('KeyM'));
+  // switching to another app
+  document.addEventListener('visibilitychange', () => { if (document.hidden && touch.active && started && !paused) setPaused(true); });
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
       if (!started || bigmap.open) return;
@@ -581,11 +591,15 @@ async function main() {
     const lift = free ? interiors.inLift : null, liftKey = lift ? `${interiors.inside}${lift.moving ? 'm' : lift.at}` : '';
     if (lift && $('lift').dataset.t !== liftKey) {
       $('lift').dataset.t = liftKey;
-      $('lift').innerHTML = lift.moving ? '<i>Going…</i>' : lift.stops.map((q, i) => `<span class="${i === lift.at ? 'here' : ''}"><b>${i + 1}</b>${q.name}</span>`).reverse().join('');
+      $('lift').innerHTML = lift.moving ? '<i>Going…</i>' : lift.stops.map((q, i) => `<span data-floor="${i + 1}" class="${i === lift.at ? 'here' : ''}"><b>${i + 1}</b>${q.name}</span>`).reverse().join('');
     }
     if (!lift) $('lift').dataset.t = '';
     $('lift').classList.toggle('show', !!lift && !bigmap.open);
-    $('mousehint').classList.toggle('show', started && !paused && !bigmap.open && !input.locked);
+    $('mousehint').classList.toggle('show', started && !paused && !bigmap.open && !input.locked && !touch.active);
+    touch.update({
+      mode: flying ? flying.kind : driving ? 'drive' : riding ? 'train' : 'foot', prompt: promptText,
+      canLeave: flying ? flying.canLeave : driving ? Math.abs(driving.speed) < (driving.h.leans ? 4 : 2.5) : false, taxi: driving?.type.name === 'tuktuk',
+    }, started && !paused && !bigmap.open);
 
     const others: Circle[] = trains.circles();
     const trainCount = others.length;
@@ -703,9 +717,13 @@ async function main() {
       $('speed-val').textContent = String(Math.round(Math.abs(riding.train.speed) * 3.6));
       const tr = riding.train;
       const info = tr.state === 'dwell' || tr.stopName === 'End of the map'
-        ? `${tr.stopName} · E get off` : `Next: ${trains.nextStopName(tr)} · stops at every station`;
+        ? `${tr.stopName}${touch.active ? '' : ' · E get off'}` : `Next: ${trains.nextStopName(tr)} · stops at every station`;
       $('drive-keys').textContent = info;
     } else if (driving) $('drive-keys').textContent = 'W/S throttle · A/D steer · Space brake · Q horn · Enter get out' + (driving.type.name === 'tuktuk' ? (taxi.enabled ? ' · J skip fare (hold: jobs off)' : ' · hold J for taxi jobs') : '');
+
+    if (touch.active && !riding) {
+      $('drive-keys').textContent = !fly ? '' : `${Math.round(fly.altitude)} m up${fly.kind === 'heli' ? '' : ` · throttle ${Math.round(fly.throttle * 100)}%`}${fly.turningBack ? ' · edge of the map, turning back' : !fly.onGround ? '' : fly.kind === 'heli' ? ' · hold Up to lift off' : ' · stick up for speed, then Up'}`;
+    }
 
     camFwd.set(-Math.sin(follow.yaw), 0, -Math.cos(follow.yaw));
     // the vehicle you're in is solid to traffic and people along its whole length (a bus is 11 m)
@@ -777,7 +795,7 @@ async function main() {
     punchQueued = false;
 
     fpsN++; fpsT += dt;
-    if (fpsT > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsT)} fps`; fpsN = 0; fpsT = 0; }
+    if (fpsT > 0.5) { $('fps').textContent = `${Math.round(fpsN / fpsT)} fps`; if (easePhone(quality, fpsN / fpsT, fpsT)) applyQuality(quality, renderer, post, env.sun); fpsN = 0; fpsT = 0; }
   });
 
   // debug hook for testing in the console

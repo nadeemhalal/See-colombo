@@ -19,11 +19,31 @@ export class BigMap {
       this.scale = Math.min(4, Math.max(0.15, this.scale * (e.deltaY > 0 ? 0.85 : 1.18)));
       this.draw();
     }, { passive: false });
-    el.addEventListener('pointerdown', (e) => { this.drag = { x: e.clientX, y: e.clientY, moved: false }; });
+    // two fingers zoom
+    const fingers = this.fingers;
+    let gap = 0, pinched = false;
+    el.addEventListener('pointerdown', (e) => {
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.size > 1) { this.drag = null; gap = 0; pinched = true; return; }
+      pinched = false;
+      this.drag = { x: e.clientX, y: e.clientY, moved: false };
+    });
+    window.addEventListener('pointermove', (e) => {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      f.x = e.clientX; f.y = e.clientY;
+      if (fingers.size !== 2 || !this.open) return;
+      const [a, b] = [...fingers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (gap) { this.scale = Math.min(4, Math.max(0.15, (this.scale * d) / gap)); this.draw(); }
+      gap = d;
+    });
+    for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, (e) => { fingers.delete((e as PointerEvent).pointerId); gap = 0; if (pinched) this.drag = null; }, true);
     window.addEventListener('pointermove', (e) => {
       if (!this.drag || !this.open) return;
       const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
-      if (Math.abs(dx) + Math.abs(dy) > 3) this.drag.moved = true;
+      // a finger is never quite still: a tap may wander a little
+      if (!this.drag.moved && Math.abs(dx) + Math.abs(dy) <= (e.pointerType === 'touch' ? 10 : 3)) return;
+      this.drag.moved = true;
       this.cx -= dx / this.scale; this.cz -= dy / this.scale;
       this.drag.x = e.clientX; this.drag.y = e.clientY;
       this.draw();
@@ -42,10 +62,13 @@ export class BigMap {
     window.addEventListener('resize', () => this.open && this.draw());
   }
 
+  private fingers = new Map<number, { x: number; y: number }>();
   pads: { x: number; z: number }[] = [];
 
   show(px: number, pz: number, facing: number) {
     this.open = true;
+    this.fingers.clear();
+    this.drag = null;
     this.player = { x: px, z: pz, facing };
     this.cx = (px - this.city.bounds.minX) / MAP_MPP;
     this.cz = (pz - this.city.bounds.minZ) / MAP_MPP;

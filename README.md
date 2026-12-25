@@ -148,6 +148,10 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | H | Show controls |
 | Esc | Pause and resume. Any key starts the game; no clicking needed |
 
+### Phones and tablets
+
+Left thumb moves and steers, dragging anywhere else looks round, two fingers zoom. The buttons on the right change with what you are doing, the yellow button gets in and out, the small map opens the big one, and ☰ has the rest (`src/ui/touch.ts`). Phones start on Low graphics and draw fewer pixels when they can't keep up.
+
 ## Project layout
 
 ```
@@ -210,6 +214,8 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 - Buildings are built in full detail within about 500 m of you; further away each one is a plain box with a window pattern, so detail pops in as you move. Fast travel builds the nearest blocks first.
 
 ## Deployment
+
+Every push to `main` is built and published to https://nadeemhalal.github.io/See-colombo/ by [.github/workflows/pages.yml](.github/workflows/pages.yml).
 
 The game is a static site (`npm run build` outputs `dist/`). Any static host works (Vercel, Netlify, GitHub Pages, Cloudflare Pages). It uses no user data and needs no environment variables; see [.env.example](.env.example).
 
