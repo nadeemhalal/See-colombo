@@ -11,6 +11,7 @@
     "data:fetch": "tsx scripts/fetch-osm.ts",
     "data:extras": "tsx scripts/fetch-extras.ts",
     "data:build": "tsx scripts/build-city.ts",
+    "data:fit": "tsx scripts/fit-buildings.ts",
     "data": "npm run data:fetch && npm run data:extras && npm run data:build",
     "model": "tsx scripts/build-player.ts",
     "scenery": "tsx scripts/build-scenery.ts",

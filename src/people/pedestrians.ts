@@ -1,12 +1,20 @@
 import * as THREE from 'three';
 import type { CityData } from '../types';
 import { RoadGraph } from '../traffic/roadGraph';
-import type { Circle } from '../traffic/traffic';
+import type { Circle, Traffic } from '../traffic/traffic';
+import { Light, type StreetFurniture } from '../world/streetFurniture';
 import type { Collision } from '../world/collision';
 import { DETAIL_LEVELS, HIP_Y, personDepthMaterial, personGeometry, personMaterial, setPeopleTime, type Wardrobe } from './models';
 import { dress, kidLook, looks, soloLook, visitorKid, type Look } from './looks';
 
+/** a spot to walk to; at a gate (the kerb) they look and wait until the road to the next spot is clear */
+interface Way { x: number; z: number; gate?: boolean; road?: boolean; light?: number }
+
 interface Ped {
+  /** the way round a corner or over a road, then where they carry on along the pavement */
+  way: Way[]; then: { edge: number; side: number; s: number; cut: number } | null;
+  /** seconds spent waiting at the kerb, time to the next look, crossing now, and until they think of crossing over */
+  planT: number; kerbT: number; lookT: number; crossing: boolean; whimT: number;
   /** 0 adult, 1 child (which body) */
   mesh: number;
   inst: number;
@@ -60,6 +68,8 @@ const SPAWN_MIN = 25, SPAWN_MAX = 170, DESPAWN = 210;
 const PAVE_Y = 0.04;
 const R = 0.3;
 const WALK_CLASSES = ['trunk', 'primary', 'secondary', 'tertiary', 'residential', 'service', 'footway'];
+/** wider roads than this (m) are only crossed at the lights */
+const EASY_ROAD = 9.5;
 const FOOTWAY = 7;
 const SERVICE = 6;
 
@@ -73,6 +83,8 @@ const rand = () => {
 export class Pedestrians {
   group = new THREE.Group();
   peds: Ped[] = [];
+  /** traffic lights and zebra crossings (set by main once built) */
+  furniture: StreetFurniture | null = null;
   graph: RoadGraph;
   /** per body (adult, child): a layer for each level of detail, the furthest without shadows. People who are out are packed into them every frame. */
   private layers: Layer[][] = [];
@@ -144,7 +156,7 @@ export class Pedestrians {
       const slow = Math.min(...g.map((m) => m.look.speed));
       g.forEach((m, j) => {
         const mesh = m.kid ? 1 : 0;
-        const ped: Ped = { mesh, inst: perMesh[mesh].length, attrs: new Float32Array(13), edge: -1, s: 0, side: 1, lat: 0, speed: 0, x: 0, z: 0, heading: 0,
+        const ped: Ped = { way: [], then: null, planT: 0, kerbT: 0, lookT: 0, crossing: false, whimT: 5 + rand() * 60, mesh, inst: perMesh[mesh].length, attrs: new Float32Array(13), edge: -1, s: 0, side: 1, lat: 0, speed: 0, x: 0, z: 0, heading: 0,
           phase: rand() * 6.28, amp: 0, idleT: 0, fleeT: 0, fx: 0, fz: 0, downT: 0, fall: 0, vx: 0, vz: 0, runT: 0, bend: 0, reach: 0, fare: 0, sy: 0,
           scale: m.look.height / 1.73, girth: m.look.girth, speedMul: j === 0 ? slow : m.look.speed,
           gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [] };
@@ -197,6 +209,169 @@ export class Pedestrians {
     for (const p of this.peds) if (p.leader < 0) this.spawn(p, start, 4, SPAWN_MAX);
   }
 
+  private forget(p: Ped) { p.way.length = 0; p.then = null; p.crossing = false; p.kerbT = 0; }
+
+  /** the edge's pavement line: offset to the left of its direction for a side (+1 left, -1 right) */
+  private kerbside(edge: number, side: number) {
+    const e = this.graph.edges[edge];
+    return side * (e.cls === FOOTWAY ? 0.35 : e.w / 2 + (e.cls === SERVICE ? 0.6 : 0.9));
+  }
+
+  private spots = new Map<number, boolean>();
+  /** is this spot on a carriageway? Remembered per half metre, as the same corners are walked again and again */
+  private onTarmac(x: number, z: number): boolean {
+    const ix = Math.round(x * 2), iz = Math.round(z * 2), key = (ix + 50000) * 100000 + iz + 50000;
+    let hit = this.spots.get(key);
+    if (hit === undefined) {
+      if (this.spots.size > 60000) this.spots.clear();
+      this.spots.set(key, (hit = this.roadAt(ix / 2, iz / 2)));
+    }
+    return hit;
+  }
+
+  /** is this spot on a carriageway? (only counting roads that run along `beside`, if given) */
+  private roadAt(x: number, z: number, beside?: { dx: number; dz: number }): boolean {
+    const g = this.graph;
+    for (const id of g.edgesNear(x, z, 40)) {
+      const o = g.edges[id], m = g.nodes[o.a];
+      if (o.cls >= SERVICE || (beside && Math.abs(o.dx * beside.dx + o.dz * beside.dz) < 0.6)) continue;
+      const u = THREE.MathUtils.clamp((x - m.x) * o.dx + (z - m.z) * o.dz, 0, o.len);
+      if (Math.hypot(x - m.x - o.dx * u, z - m.z - o.dz * u) < o.w / 2 - 0.1) return true;
+    }
+    return false;
+  }
+
+  private badSides = new Map<number, boolean>();
+  /** a pavement that lies on another road (where carriageways run together) is no place to walk */
+  private onRoad(edge: number, side: number): boolean {
+    const key = edge * 2 + (side > 0 ? 1 : 0);
+    let bad = this.badSides.get(key);
+    if (bad === undefined) {
+      const e = this.graph.edges[edge], n = this.graph.nodes[e.a], off = this.kerbside(edge, side);
+      let hits = 0, all = 0;
+      for (let s = Math.min(6, e.len / 2); s <= Math.max(e.len - 6, e.len / 2); s += 3) {
+        const x = n.x + e.dx * s + e.dz * off, z = n.z + e.dz * s - e.dx * off;
+        all++;
+        if (this.roadAt(x, z, e)) hits++;
+      }
+      bad = hits > all * 0.35;
+      this.badSides.set(key, bad);
+    }
+    return bad;
+  }
+
+  /** Walk a -> b, adding a stop at the kerb and a spot on the far side for every carriageway on the line. */
+  private leg(out: Way[], ax: number, az: number, bx: number, bz: number) {
+    const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(len / 0.4));
+    const at = (k: number) => ({ x: ax + ((bx - ax) * k) / n, z: az + ((bz - az) * k) / n });
+    let on = false;
+    for (let k = 0; k <= n; k++) {
+      const p = at(k), road = this.onTarmac(p.x, p.z);
+      if (road && !on) out.push({ ...at(Math.max(0, k - 1)), gate: true });
+      else if (!road && on) out.push({ ...p, road: true });
+      on = road;
+    }
+    out.push({ x: bx, z: bz, road: on });
+  }
+
+  /** choose the next street at the end of this one and work out how to walk there: round the corner, or over the side road */
+  private planCorner(p: Ped): boolean {
+    for (let k = 0; k < 5; k++) {
+      if (!this.tryCorner(p, k === 4 || rand() < 0.06)) return false;
+      // nobody waits in the middle of a road
+      if (!p.way.some((w, i) => (w.gate || i === p.way.length - 1) && this.roadAt(w.x, w.z))) return true;
+      if (k < 4) this.forget(p);
+    }
+    return true;
+  }
+
+  private tryCorner(p: Ped, turnBack: boolean): boolean {
+    const g = this.graph, e = g.edges[p.edge];
+    if (turnBack) {
+      // turn back, on the same pavement
+      const back = g.nodes[e.b].out.find((id) => g.edges[id].b === e.a);
+      if (back !== undefined) { p.edge = back; p.side = -p.side; p.s = g.edges[back].len - p.s; return true; }
+    }
+    let nxt = g.next(p.edge, rand);
+    for (let k = 0; k < 6 && nxt >= 0 && this.onRoad(nxt, 1) && this.onRoad(nxt, -1); k++) nxt = g.next(p.edge, rand);
+    if (nxt < 0) return false;
+    const f = g.edges[nxt], N = g.nodes[e.b];
+    const o1 = this.kerbside(p.edge, p.side);
+    let side = p.side;
+    if (e.cls === FOOTWAY && f.cls !== FOOTWAY) {
+      // a path joining a street: take the pavement on the side it comes in from
+      side = (p.x - N.x) * f.dz - (p.z - N.z) * f.dx >= 0 ? 1 : -1;
+    }
+    if (this.onRoad(nxt, side) && !this.onRoad(nxt, -side)) side = -side;
+    const o2 = this.kerbside(nxt, side);
+    const ax = N.x + e.dz * o1, az = N.z - e.dx * o1, bx = N.x + f.dz * o2, bz = N.z - f.dx * o2;
+    // the widest other road here decides how far from the middle they stop and carry on
+    let hw = 0;
+    for (const id of N.out) {
+      const o = g.edges[id];
+      if (id === nxt || o.b === e.a || o.cls >= SERVICE) continue;
+      hw = Math.max(hw, o.w / 2 + 0.9);
+    }
+    if (e.cls === FOOTWAY && f.cls < SERVICE) hw = Math.max(hw, f.w / 2 + 0.9);
+    const cross = e.dx * f.dz - e.dz * f.dx;
+    let cut = hw, s = hw, via: [number, number] | null = null;
+    if (Math.abs(cross) > 0.2) {
+      const t1 = ((bx - ax) * f.dz - (bz - az) * f.dx) / cross, t2 = ((bx - ax) * e.dz - (bz - az) * e.dx) / cross;
+      if (t1 <= 0) {
+        // the near corner: just follow the pavement round
+        cut = Math.min(-t1, e.len); s = Math.max(0, t2);
+      } else if (t1 < 16) via = [ax + e.dx * t1, az + e.dz * t1];
+    }
+    s = Math.min(s, f.len);
+    p.then = { edge: nxt, side, s, cut: Math.max(0, e.len - cut) };
+    const start = Math.max(p.s, p.then.cut), A = g.nodes[e.a];
+    let x = A.x + e.dx * start + e.dz * o1, z = A.z + e.dz * start - e.dx * o1;
+    const way: Way[] = [];
+    if (via) { this.leg(way, x, z, via[0], via[1]); [x, z] = via; }
+    this.leg(way, x, z, bx + f.dx * s, bz + f.dz * s);
+    // corners inside a building: keep closer to the street
+    for (const w of way) for (let k = 0; k < 4 && this.collision.pointBlocked(w.x, 0.5, w.z); k++) { w.x += (N.x - w.x) * 0.15; w.z += (N.z - w.z) * 0.15; }
+    p.way = way;
+    return true;
+  }
+
+  /** cross to the pavement opposite, from where they are */
+  private crossOver(p: Ped, light?: number) {
+    const e = this.graph.edges[p.edge], n = this.graph.nodes[e.a];
+    const h = e.w / 2 + 0.35, x = n.x + e.dx * p.s, z = n.z + e.dz * p.s;
+    const far = this.kerbside(p.edge, -p.side);
+    if (this.onRoad(p.edge, -p.side) || this.collision.pointBlocked(x + e.dz * far, 0.5, z - e.dx * far)) return;
+    p.way = [
+      { x: x + e.dz * h * p.side, z: z - e.dx * h * p.side, gate: true, light },
+      { x: x - e.dz * h * p.side, z: z + e.dx * h * p.side, road: true },
+    ];
+    p.then = { edge: p.edge, side: -p.side, s: p.s, cut: 0 };
+  }
+
+  /** step towards a spot at no more than `v` m/s, turning to face the way they go; returns the distance left */
+  private step(p: Ped, x: number, z: number, v: number, dt: number): number {
+    const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+    if (d < 1e-3) return 0;
+    const m = Math.min(d, v * dt);
+    p.x += (dx / d) * m; p.z += (dz / d) * m;
+    if (d > 0.05) this.face(p, Math.atan2(dx, dz), 7 * dt);
+    return d - m;
+  }
+
+  private face(p: Ped, h: number, k: number) {
+    const dh = Math.atan2(Math.sin(h - p.heading), Math.cos(h - p.heading));
+    p.heading += dh * Math.min(1, k);
+  }
+
+  /** people on the road, as something for the traffic to brake for: where they'll be in a moment */
+  crossers(out: Circle[] = []): Circle[] {
+    for (const p of this.peds) {
+      if (p.edge < 0 || p.fare === 2 || !(p.crossing || this.peds[p.leader]?.crossing)) continue;
+      for (const k of [0.8, 1.6]) out.push({ x: p.x + Math.sin(p.heading) * k, z: p.z + Math.cos(p.heading) * k, r: R });
+    }
+    return out;
+  }
+
   private offset(p: Ped): number {
     const e = this.graph.edges[p.edge];
     if (e.cls === FOOTWAY) return p.side * 0.35;
@@ -229,8 +404,9 @@ export class Pedestrians {
       const d = Math.hypot(t.x - around.x, t.z - around.z);
       if (d < minD || d > maxD) continue;
       if (view && d < 120 && ((t.x - around.x) * view.x + (t.z - around.z) * view.z) / d > 0.3) continue;
-      if (this.collision.pointBlocked(t.x, 0.5, t.z)) continue;
+      if (this.onRoad(id, p.side) || this.collision.pointBlocked(t.x, 0.5, t.z)) continue;
       p.x = t.x; p.z = t.z;
+      this.forget(p);
       p.heading = Math.atan2(e.dx, e.dz);
       p.speed = (1.05 + rand() * 0.35) * p.speedMul;
       p.idleT = rand() < 0.15 ? 3 + rand() * 15 : 0;
@@ -275,7 +451,9 @@ export class Pedestrians {
     if (d > 8) { f.x = t.x; f.z = t.z; }
     else {
       const k = 1 - Math.exp(-5 * dt);
-      f.x += (t.x - f.x) * k; f.z += (t.z - f.z) * k;
+      // no faster than a brisk catch-up walk
+      const m = Math.min(d * k, 2.6 * dt);
+      if (d > 1e-4) { f.x += ((t.x - f.x) / d) * m; f.z += ((t.z - f.z) / d) * m; }
     }
     const mx = f.x - ox, mz = f.z - oz, v = Math.hypot(mx, mz) / Math.max(dt, 1e-3);
     let want = v > 0.3 ? Math.atan2(mx, mz) : L.heading;
@@ -305,12 +483,23 @@ export class Pedestrians {
     p.runT = 7;
   }
 
+  /** put somebody at (x, z) who has just been knocked off a bike: they slide, lie there, get up and leave */
+  throwAt(x: number, z: number, vx: number, vz: number, force: number) {
+    this.dropAt(x, z, x - vx, z - vz);
+    const p = this.peds.find((q) => q.edge >= 0 && q.x === x && q.z === z && q.runT === 7);
+    if (!p) return;
+    p.runT = 0; p.vx = vx; p.vz = vz;
+    p.downT = 3 + Math.min(4, force * 0.3); p.fall = 0.25;
+    p.heading = Math.atan2(-vx, -vz);
+  }
+
   /**
    * Join the nearest pavement from wherever the person is now, heading away from (fromX,fromZ).
    * Used after being knocked down, dodging or fleeing, so they carry on from where they are
    * instead of being pulled back to the spot on the pavement they had before.
    */
   private reattach(p: Ped, fromX: number, fromZ: number): boolean {
+    this.forget(p);
     const g = this.graph;
     let edge = -1, es = 0, ed = 1e9;
     for (const id of g.edgesNear(p.x, p.z, 45)) {
@@ -343,7 +532,7 @@ export class Pedestrians {
     const hx = Math.sin(heading), hz = Math.cos(heading);
     let best = -1, bestScore = -Infinity;
     this.peds.forEach((p, i) => {
-      if (p.edge < 0 || p.mesh !== 0 || p.gid >= 0 || p.downT > 0 || p.runT > 0 || p.fleeT > 0 || p.fare) return;
+      if (p.edge < 0 || p.mesh !== 0 || p.gid >= 0 || p.downT > 0 || p.runT > 0 || p.fleeT > 0 || p.fare || p.way.length) return;
       const cls = this.graph.edges[p.edge].cls;
       if (cls === FOOTWAY || cls === SERVICE) return;
       const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
@@ -353,6 +542,7 @@ export class Pedestrians {
     });
     if (best >= 0) {
       const p = this.peds[best];
+      this.forget(p);
       p.fare = 1; p.idleT = 0; p.amp = 0;
     }
     return best;
@@ -454,7 +644,8 @@ export class Pedestrians {
     return n;
   }
 
-  update(dt: number, player: THREE.Vector3, playerR: number, view: THREE.Vector3, threat: Threat | null, density = 1, solids: Circle[] = [], camera?: THREE.Camera) {
+  update(dt: number, player: THREE.Vector3, playerR: number, view: THREE.Vector3, threat: Threat | null, density = 1, solids: Circle[] = [], camera?: THREE.Camera, traffic?: Traffic) {
+    if (player.y > 3) playerR = -1; // overhead: nobody has to step aside
     const g = this.graph;
     const active = Math.round(COUNT * density);
     setPeopleTime(this.time += dt);
@@ -569,53 +760,100 @@ export class Pedestrians {
         const blocked = ahead > 0 && ahead < playerR + 0.9 && Math.abs(pdx * hz - pdz * hx) < playerR + 0.35;
         const running = p.runT > 0;
         if (running) p.runT -= dt;
-        const sp = blocked && !running ? 0 : running ? 4.0 * Math.min(1, 0.4 + p.runT) : p.speed;
-        p.s += sp * dt;
-        moving = sp;
-        let guard = 0;
-        while (p.s > g.edges[p.edge].len && guard++ < 6) {
-          p.s -= g.edges[p.edge].len;
-          if (running) {
-            // at a junction, take whichever way leads furthest from the player
-            let bestE = -1, bestD = -1;
-            for (let k = 0; k < 3; k++) {
-              const c = g.next(p.edge, rand);
-              if (c < 0) continue;
-              const nb = g.nodes[g.edges[c].b], dd = Math.hypot(nb.x - player.x, nb.z - player.z);
-              if (dd > bestD) { bestD = dd; bestE = c; }
-            }
-            if (bestE < 0) { p.edge = -1; break; }
-            p.edge = bestE;
-            continue;
-          }
-          if (rand() < 0.08) {
-            // turn back the way we came, staying on the same pavement
-            const back = g.nodes[g.edges[p.edge].b].out.find((id) => g.edges[id].b === g.edges[p.edge].a);
-            if (back !== undefined) { p.edge = back; p.side = -p.side; continue; }
-          }
-          const nxt = g.next(p.edge, rand);
-          if (nxt < 0) { p.edge = -1; break; }
-          p.edge = nxt;
-          if (rand() < 0.1) p.idleT = 3 + rand() * 12;
-        }
-        if (p.edge < 0) return;
-        this.target(p, t);
-        // squeeze towards the kerb when a building sits on the pavement
-        if (this.collision.pointBlocked(t.x, 0.5, t.z)) p.lat = Math.max(-1.2, p.lat - dt * 3);
-        else if (p.lat < 0) p.lat = Math.min(0, p.lat + dt * 0.3);
-        const k = 1 - Math.exp(-4 * dt);
+        let sp = blocked && !running ? 0 : running ? 4.0 * Math.min(1, 0.4 + p.runT) : p.speed;
         const ox = p.x, oz = p.z;
-        p.x += (t.x - p.x) * k;
-        p.z += (t.z - p.z) * k;
-        const mx = p.x - ox, mz = p.z - oz;
-        if (mx * mx + mz * mz > 1e-6) {
-          let dh = Math.atan2(mx, mz) - p.heading;
-          dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-          p.heading += dh * Math.min(1, 6 * dt);
+        // a vehicle driving past right in front: let it go by
+        if (p.crossing && sp > 0 && traffic?.passing(p.x + hx * 0.8, p.z + hz * 0.8)) sp = 0;
+        if (p.way.length && !running) {
+          const w = p.way[0];
+          if (w.gate && Math.hypot(w.x - p.x, w.z - p.z) < 0.35) {
+            // at the kerb: look both ways, and go when it is clear (sooner or later they step out and make the cars stop)
+            const far = p.way[1] ?? w;
+            this.face(p, Math.atan2(far.x - p.x, far.z - p.z), 5 * dt);
+            p.kerbT += dt; p.lookT -= dt;
+            if (p.lookT <= 0) {
+              p.lookT = 0.25 + rand() * 0.2;
+              const len = Math.hypot(far.x - p.x, far.z - p.z), secs = len / (p.speed * 1.3);
+              const green = w.light === undefined || !this.furniture || this.furniture.approachLight(w.light) === Light.Red;
+              const mine = !threat || Math.abs(threat.speed) < 1 || Math.hypot(threat.x - p.x, threat.z - p.z) > 8 + Math.abs(threat.speed) * (secs + 1);
+              // no gap in sight: walk on another way, or step out where there is no way back
+              let back = false;
+              if (p.kerbT > (w.light === undefined ? 22 : 45)) {
+                this.target(p, t);
+                back = [0.3, 0.6, 1].every((u) => !this.onTarmac(p.x + (t.x - p.x) * u, p.z + (t.z - p.z) * u));
+              }
+              if (back) { this.forget(p); p.whimT = 30; }
+              else if ((p.kerbT > 35 && mine) || green && mine && (!traffic || traffic.clearToCross(p.x, p.z, far.x, far.z, secs, p.kerbT > 9 || w.light !== undefined))) {
+                p.way.shift();
+                p.kerbT = 0;
+                p.crossing = true;
+              }
+            }
+          } else {
+            const left = this.step(p, w.x, w.z, w.road ? sp * 1.3 : sp, dt);
+            if (left < 0.12 && !w.gate) {
+              p.way.shift();
+              if (w.road) p.crossing = false;
+            }
+          }
+          if (!p.way.length && p.then) {
+            const turned = p.then.edge !== p.edge;
+            p.edge = p.then.edge; p.side = p.then.side; p.s = p.then.s; p.lat = 0; p.then = null; p.crossing = false;
+            if (turned && rand() < 0.07) p.idleT = 3 + rand() * 12;
+          }
+        } else {
+          let e = g.edges[p.edge];
+          if (running) {
+            if (p.way.length || p.then) this.forget(p);
+            p.s += sp * dt;
+            let guard = 0;
+            while (p.s > g.edges[p.edge].len && guard++ < 6) {
+              p.s -= g.edges[p.edge].len;
+              // at a junction, take whichever way leads furthest from the player
+              let bestE = -1, bestD = -1;
+              for (let k = 0; k < 3; k++) {
+                const c = g.next(p.edge, rand);
+                if (c < 0) continue;
+                const nb = g.nodes[g.edges[c].b], dd = Math.hypot(nb.x - player.x, nb.z - player.z);
+                if (dd > bestD) { bestD = dd; bestE = c; }
+              }
+              if (bestE < 0) { p.edge = -1; break; }
+              p.edge = bestE;
+            }
+            if (p.edge < 0) return;
+          } else {
+            // plan the corner once in good time; after turning back, not again until well under way
+            p.planT -= dt;
+            const plan = !p.then && p.s > e.len - 18 && (p.planT <= 0 || p.s >= e.len);
+            if (plan) p.planT = 4;
+            if (plan && !this.planCorner(p)) { p.edge = -1; return; }
+            e = g.edges[p.edge];
+            // the spot on the pavement they are heading for keeps just ahead of them
+            this.target(p, t);
+            if (Math.hypot(t.x - p.x, t.z - p.z) < 0.9) p.s += sp * dt;
+            // now and then, cross over: anywhere on a small street, at the lights on a big one
+            p.whimT -= dt;
+            if (p.whimT <= 0 && e.cls < SERVICE && p.s > 5 && p.s < (p.then?.cut ?? e.len) - 3) {
+              const zebra = this.furniture?.crossingNear(p.x, p.z, e.dx, e.dz, 2.2);
+              if (zebra !== undefined) { p.whimT = 40 + rand() * 90; this.crossOver(p, zebra); }
+              else if (e.w <= EASY_ROAD) { p.whimT = 40 + rand() * 90; this.crossOver(p); }
+            }
+          }
+          if (!p.way.length || running) {
+            this.target(p, t);
+            // squeeze towards the kerb when a building sits on the pavement
+            if (this.collision.pointBlocked(t.x, 0.5, t.z)) p.lat = Math.max(-1.2, p.lat - dt * 3);
+            else if (p.lat < 0) p.lat = Math.min(0, p.lat + dt * 0.3);
+            if (sp > 0) this.step(p, t.x, t.z, sp * 1.5, dt);
+          }
         }
+        moving = Math.min(sp * 1.5, Math.hypot(p.x - ox, p.z - oz) / Math.max(dt, 1e-3));
       }
 
       }
+
+      const away = p.downT > 0 ? null : traffic?.stepBack(p.x, p.z);
+      if (away) { p.x += away.x * 2.2 * dt; p.z += away.z * 2.2 * dt; }
 
       // personal space: push apart from neighbours and the player
       const cx = Math.floor(p.x / 4), cz = Math.floor(p.z / 4);

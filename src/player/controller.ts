@@ -17,6 +17,8 @@ export class PlayerController {
   onGround = true;
   facing = 0; // radians, 0 = +z
   sprinting = false;
+  /** speed of the last landing (m/s), until someone reads it and sets it back to 0 */
+  landed = 0;
   private jumpBuffer = 0;
   private coyote = 0;
 
@@ -74,13 +76,13 @@ export class PlayerController {
       const nx = this.pos.x + (this.vel.x * dt) / steps;
       const nz = this.pos.z + (this.vel.y * dt) / steps;
       // can't walk into the sea or the lake: slide along the shore
-      if (isLand(this.mask, nx, nz)) { this.pos.x = nx; this.pos.z = nz; }
+      if (this.pos.y > 3 || isLand(this.mask, nx, nz)) { this.pos.x = nx; this.pos.z = nz; }
       else if (isLand(this.mask, nx, this.pos.z)) { this.pos.x = nx; this.vel.y = 0; }
       else if (isLand(this.mask, this.pos.x, nz)) { this.pos.z = nz; this.vel.x = 0; }
       else { this.vel.set(0, 0); }
       const res = this.collision.resolve(this.pos, RADIUS, this.pos.y);
       blockedBy = Math.min(blockedBy, res.blockedBy);
-      if (this.pos.y < 1.6) {
+      {
         for (const o of obstacles) {
           const dx = this.pos.x - o.x, dz = this.pos.z - o.z, d = Math.hypot(dx, dz), min = RADIUS + o.r;
           if (d < min && d > 1e-4) { this.pos.x = o.x + (dx / d) * min; this.pos.z = o.z + (dz / d) * min; }
@@ -102,7 +104,10 @@ export class PlayerController {
     this.velY -= GRAVITY * dt;
     this.pos.y += this.velY * dt;
     const ground = this.collision.groundAt(this.pos.x, this.pos.z, Math.max(this.pos.y, 0));
-    if (this.pos.y <= ground) {
+    // keep to the floor walking down an escalator or off a kerb instead of hopping
+    const stick = this.onGround && this.velY <= 0 && this.pos.y - ground < 0.3 && !!this.collision.spaceAt(this.pos.x, this.pos.y + 0.3, this.pos.z);
+    if (this.pos.y <= ground || stick) {
+      if (!this.onGround) this.landed = -this.velY;
       this.pos.y = ground;
       this.velY = 0;
       this.onGround = true;

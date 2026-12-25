@@ -42,6 +42,8 @@ export class BigMap {
     window.addEventListener('resize', () => this.open && this.draw());
   }
 
+  pads: { x: number; z: number }[] = [];
+
   show(px: number, pz: number, facing: number) {
     this.open = true;
     this.player = { x: px, z: pz, facing };
@@ -78,6 +80,14 @@ export class BigMap {
       const [sx, sy] = toScreen(p.x, p.z);
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.fillStyle = '#444';
       ctx.strokeText(p.n.toUpperCase(), sx, sy); ctx.fillText(p.n.toUpperCase(), sx, sy);
+    }
+    // helipads
+    ctx.font = '700 11px system-ui, sans-serif';
+    for (const p of this.pads) {
+      const [sx, sy] = toScreen(p.x, p.z);
+      ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#1d6fb8'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fillText('H', sx, sy + 0.5);
     }
     // landmarks
     ctx.font = '600 12px system-ui, sans-serif';

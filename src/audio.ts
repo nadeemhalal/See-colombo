@@ -59,6 +59,49 @@ export class Sound {
     this.engFilter.frequency.setTargetAtTime(350 + rpm * 900, t, 0.05);
   }
 
+  private air: { gain: GainNode; band: BiquadFilterNode; chop: GainNode; lfo: OscillatorNode; depth: GainNode } | null = null;
+  /** rotor, propeller or jet; power 0..1, null when nobody is flying */
+  aircraft(kind: 'heli' | 'plane' | 'jet' | null, power: number) {
+    if (!this.ctx || !this.master || (!kind && !this.air)) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (!this.air) {
+      const n = ctx.sampleRate * 2, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), chop = ctx.createGain(), gain = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+      src.buffer = buf; src.loop = true; band.type = 'lowpass'; gain.gain.value = 0; lfo.type = 'triangle';
+      src.connect(band).connect(chop).connect(gain).connect(this.master);
+      lfo.connect(depth).connect(chop.gain);
+      src.start(); lfo.start();
+      this.air = { gain, band, chop, lfo, depth };
+    }
+    const a = this.air, set = (p: AudioParam, v: number) => p.setTargetAtTime(v, t, 0.12);
+    if (!kind) { set(a.gain.gain, 0); return; }
+    set(a.gain.gain, (kind === 'heli' ? 0.34 : kind === 'plane' ? 0.24 : 0.2) * Math.min(1, power * 1.3));
+    set(a.band.frequency, kind === 'heli' ? 260 + power * 260 : kind === 'plane' ? 300 + power * 500 : 500 + power * 2600);
+    set(a.lfo.frequency, kind === 'heli' ? 4 + power * 10 : kind === 'plane' ? 20 + power * 38 : 3);
+    set(a.chop.gain, kind === 'jet' ? 0.9 : 0.55); set(a.depth.gain, kind === 'heli' ? 0.5 : kind === 'plane' ? 0.42 : 0.06);
+  }
+
+  /** a crash with fire */
+  boom() {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx, t = ctx.currentTime, n = Math.floor(ctx.sampleRate * 1.8), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp((-3.2 * i) / n);
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(70, t + 1.6);
+    g.gain.value = 0.7;
+    s.connect(f).connect(g).connect(this.master); s.start(t);
+  }
+
+  /** the lift has arrived */
+  ding() {
+    if (!this.ctx || !this.master) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sine'; o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.1, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    o.connect(g).connect(this.master); o.start(t); o.stop(t + 1);
+  }
+
   /** two-tone horn; volume 0..1 */
   horn(volume = 1, pitch = 1) {
     if (!this.ctx || !this.master || volume <= 0.01) return;

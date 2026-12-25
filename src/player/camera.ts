@@ -21,7 +21,7 @@ export class FollowCamera {
    * vehicle: when driving, pass the vehicle heading and speed; the camera swings
    * back behind the vehicle a moment after you stop moving the mouse.
    */
-  update(dt: number, input: Input, playerPos: THREE.Vector3, vehicle?: { heading: number; speed: number; size?: number }) {
+  update(dt: number, input: Input, playerPos: THREE.Vector3, vehicle?: { heading: number; speed: number; size?: number; climb?: number; still?: boolean }) {
     const look = input.lookAxis();
     this.yaw -= input.mouseDX * this.sensitivity + look.yaw * 2.2 * dt;
     this.pitch += (input.mouseDY * this.sensitivity + look.pitch * 1.2 * dt) * (this.invertY ? -1 : 1);
@@ -38,12 +38,12 @@ export class FollowCamera {
       // bigger vehicles: pull back and up so the whole thing is in view
       height = 1.7 + (vehicle.size ?? 0) * 0.45;
       dist = this.driveDist + (vehicle.size ?? 0) * 1.9;
-      if (this.sinceMouse > 1.2 && Math.abs(vehicle.speed) > 1.5) {
+      if (this.sinceMouse > 1.2 && (Math.abs(vehicle.speed) > 1.5 || vehicle.still)) {
         const behind = vehicle.heading + (vehicle.speed < 0 ? 0 : Math.PI);
         let d = behind - this.yaw;
         d = Math.atan2(Math.sin(d), Math.cos(d));
         this.yaw += d * (1 - Math.exp(-2.5 * dt));
-        this.pitch += (0.22 - this.pitch) * (1 - Math.exp(-1.5 * dt));
+        this.pitch += (0.22 - (vehicle.climb ?? 0) - this.pitch) * (1 - Math.exp(-1.5 * dt));
       }
     }
 

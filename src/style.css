@@ -125,6 +125,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 #mousehint.show { opacity: 1; }
 #mousehint b { color: var(--accent); margin-right: 5px; }
 #prompt b { color: var(--accent); margin-right: 6px; }
+#lift {
+  position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); display: none; flex-direction: column; gap: 4px;
+  background: var(--panel); padding: 10px 14px; border-radius: 12px; font-size: 14px; min-width: 190px;
+}
+#lift.show { display: flex; }
+#lift b { display: inline-block; width: 22px; color: var(--accent); }
+#lift .here { opacity: 0.55; }
+#lift i { font-style: normal; text-align: center; }
+#crash {
+  position: fixed; inset: 0; background: #000; opacity: 0; transition: opacity 0.7s; display: grid; place-items: center; z-index: 5;
+}
+#crash.show { opacity: 1; transition: opacity 0.9s 0.5s; }
+#crash span { font-size: 34px; font-weight: 700; color: #eee; }
 #speed {
   position: absolute; right: 22px; bottom: 34px; text-align: right; opacity: 0; transition: opacity 0.3s;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);

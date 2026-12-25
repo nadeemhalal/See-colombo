@@ -44,6 +44,8 @@ export class StreetFurniture {
   private busMarks = new Map<number, BusStopMark>();
   private lenses: THREE.InstancedMesh[] = [];
   private time = 0;
+  /** zebra crossings: middle, direction of the road, and the approach whose light stops the cars */
+  private zebras: { x: number; z: number; dx: number; dz: number; approach: number }[] = [];
   private lastNight = -1;
   /** for the debug overlay / tests */
   stats = { stops: 0, shelters: 0, junctions: 0, heads: 0, platforms: 0 };
@@ -168,12 +170,22 @@ export class StreetFurniture {
           if (prev === undefined) break;
           cur = prev;
         }
+        // zebra crossing between the stop line and the junction, across the whole road
+        if (e.len > stopDist + 1) {
+          const zx = g.nodes[e.b].x - e.dx * (stopDist - 1.7), zz = g.nodes[e.b].z - e.dz * (stopDist - 1.7);
+          this.zebras.push({ x: zx, z: zz, dx: e.dx, dz: e.dz, approach: ai });
+          const m = new THREE.Matrix4().compose(new THREE.Vector3(zx, 0, zz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(e.dx, e.dz)), new THREE.Vector3(1, 1, 1));
+          const bars = Math.max(3, Math.floor((e.w - 0.4) / 0.95));
+          const paint: Part[] = [];
+          for (let k = 0; k < bars; k++) paint.push(box(0.48, 0.02, 2.4, (k - (bars - 1) / 2) * 0.95, 0.075, 0, 0xd9d8d0).applyMatrix4(m));
+          put(zx, zz, paint);
+        }
         // the signal: on the left kerb at the stop line, facing the cars coming up to it
         const B = g.nodes[e.b];
         const lx = e.dz, lz = -e.dx;
         const kerb = e.w / 2 + 0.7;
         const px = B.x - e.dx * stopDist + lx * kerb, pz = B.z - e.dz * stopDist + lz * kerb;
-        if (this.collision.pointBlocked(px, 0.5, pz)) continue;
+        if (this.collision.pointBlocked(px, 0.5, pz) || this.onCarriageway(px, pz)) continue;
         const h = Math.atan2(-e.dx, -e.dz);
         const m = new THREE.Matrix4().compose(new THREE.Vector3(px, 0, pz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h), new THREE.Vector3(1, 1, 1));
         approach.head = heads.length;
@@ -189,6 +201,18 @@ export class StreetFurniture {
   light(st: StopLine): Light {
     const a = this.approaches[st.approach];
     return this.junctions[a.j].state[a.group];
+  }
+  approachLight(approach: number): Light {
+    const a = this.approaches[approach];
+    return this.junctions[a.j].state[a.group];
+  }
+  /** the approach whose zebra crossing lies across a road running (dx, dz), within r metres along it */
+  crossingNear(x: number, z: number, dx: number, dz: number, r: number): number | undefined {
+    for (const c of this.zebras) {
+      if (Math.abs(c.x - x) > 14 || Math.abs(c.z - z) > 14) continue;
+      if (Math.abs(c.dx * dx + c.dz * dz) > 0.95 && Math.abs((x - c.x) * dx + (z - c.z) * dz) < r && Math.abs((x - c.x) * dz - (z - c.z) * dx) < 11) return c.approach;
+    }
+    return undefined;
   }
   busStop(edge: number): BusStopMark | undefined { return this.busMarks.get(edge); }
 
@@ -243,6 +267,16 @@ export class StreetFurniture {
     return best < 0 ? null : { id: best, s: bs, side };
   }
 
+  /** is this spot on a carriageway (say the other half of a divided road)? */
+  private onCarriageway(x: number, z: number): boolean {
+    const g = this.graph;
+    return g.edgesNear(x, z, 80).some((id) => {
+      const e = g.edges[id], A = g.nodes[e.a];
+      const s = THREE.MathUtils.clamp((x - A.x) * e.dx + (z - A.z) * e.dz, 0, e.len);
+      return Math.hypot(x - A.x - e.dx * s, z - A.z - e.dz * s) < e.w / 2 + 0.1;
+    });
+  }
+
   private buildBusStops(stops: Flat, put: (x: number, z: number, p: Part[]) => void) {
     const g = this.graph;
     let id = 0;
@@ -258,6 +292,7 @@ export class StreetFurniture {
       for (const off of shelter ? [e.w / 2 + 1.9, e.w / 2 + 1.3] : []) {
         const px = cx + lx * off, pz = cz + lz * off;
         if (this.blockedBox(px, pz, e.dx, e.dz, 2.2, 1.0)) continue;
+        if ([-2, 0, 2].some((s) => [0, 0.85].some((o) => this.onCarriageway(px + e.dx * s + lx * o, pz + e.dz * s + lz * o)))) continue;
         const h = Math.atan2(-lx, -lz); // open side faces the road
         const m = new THREE.Matrix4().compose(new THREE.Vector3(px, 0, pz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h), new THREE.Vector3(1, 1, 1));
         put(px, pz, busShelter(rand()).map((p) => p.applyMatrix4(m)));
@@ -330,6 +365,16 @@ export class StreetFurniture {
       });
       return out.sort((a, b) => a.d - b.d);
     };
+    const lines = [...rails, ...(city.trains?.routes ?? [])];
+    /** would a train passing here brush this spot? */
+    const onTrack = (x: number, z: number) => lines.some((p) => {
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1];
+        const t = THREE.MathUtils.clamp(((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+        if (Math.hypot(x - p[i] - dx * t, z - p[i + 1] - dz * t) < TRAIN_CAR_W / 2 + 0.1) return true;
+      }
+      return false;
+    });
     for (const st of stations) {
       const cand = near(st.x, st.z);
       if (!cand.length) continue;
@@ -354,13 +399,29 @@ export class StreetFurniture {
       const inner = TRAIN_CAR_W / 2 + 0.15, depth = 4.2;
       let boardDone = false;
       for (const side of [1, -1]) {
-        const o1 = (side > 0 ? hi : -lo) + inner, o2 = o1 + depth;
+        const base = (side > 0 ? hi : -lo) + inner;
         // follow the track's polyline for the platform's length
-        const pts = sampleAlong(p, c0.i, c0.t, -HALF, HALF, 5);
+        const all = sampleAlong(p, c0.i, c0.t, -HALF, HALF, 5);
+        // the longest stretch clear of roads and of every track, stepping outwards past a track in the way
+        let o1 = base, pts: typeof all = [];
+        for (let o = base; o <= base + 9 && pts.length < all.length; o += 0.5) {
+          let run: typeof all = [];
+          for (const q of all) {
+            const clear = [0, 0.33, 0.67, 1].every((u) => {
+              const x = q.x + q.nx * (o + depth * u) * side, z = q.z + q.nz * (o + depth * u) * side;
+              return !this.onCarriageway(x, z) && !onTrack(x, z);
+            });
+            if (clear) run.push(q); else run = [];
+            if (run.length > pts.length) { pts = run.slice(); o1 = o; }
+          }
+        }
+        if (pts.length < 6) continue; // no room for even 25 m
+        const o2 = o1 + depth;
         const ring: number[] = [];
         for (const q of pts) ring.push(q.x + q.nx * o1 * side, q.z + q.nz * o1 * side);
         for (let k = pts.length - 1; k >= 0; k--) ring.push(pts[k].x + pts[k].nx * o2 * side, pts[k].z + pts[k].nz * o2 * side);
-        if (this.collision.pointBlocked(cx + nx * (o1 + depth / 2) * side, 0.5, cz + nz * (o1 + depth / 2) * side)) continue;
+        const c = pts[pts.length >> 1];
+        if (this.collision.pointBlocked(c.x + c.nx * (o1 + depth / 2) * side, 0.5, c.z + c.nz * (o1 + depth / 2) * side)) continue;
         const parts: Part[] = [];
         parts.push(prism(ring, 0, 0.95, CONCRETE));
         // yellow safety line along the edge
@@ -373,7 +434,7 @@ export class StreetFurniture {
         const roof: number[] = [];
         for (const q of mid) roof.push(q.x + q.nx * (o1 + 0.5) * side, q.z + q.nz * (o1 + 0.5) * side);
         for (let k = mid.length - 1; k >= 0; k--) roof.push(mid[k].x + mid[k].nx * (o2 - 0.2) * side, mid[k].z + mid[k].nz * (o2 - 0.2) * side);
-        parts.push(prism(roof, 4.1, 4.25, 0x7a3b2e));
+        if (mid.length > 1) parts.push(prism(roof, 4.1, 4.25, 0x7a3b2e));
         for (const q of mid) {
           if (Math.round(q.s) % 10 !== 0) continue;
           const px = q.x + q.nx * (o1 + 2.6) * side, pz = q.z + q.nz * (o1 + 2.6) * side;

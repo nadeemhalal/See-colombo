@@ -4,6 +4,7 @@ import type { Collision } from '../world/collision';
 import { isLand, type LandMask } from '../world/landmask';
 import { VEHICLE_TYPES, drivenShape, vehicleMaterial, type VehicleType } from '../traffic/models';
 import type { Circle } from '../traffic/traffic';
+import type { RidePose } from './riggedCharacter';
 
 const ROAD_Y = 0.07;
 
@@ -42,6 +43,17 @@ const HANDLING: Record<string, Handling> = {
   escooter: { wheelbase: 0.84, maxFwd: 7, maxRev: 1, accel: 2.8, brake: 6, half: 0.36, r: 0.34, seat: [0, 0.18, -0.12], stand: true, engine: true, leans: true },
 };
 
+/** two-wheelers: quickest turn (rad/s), and how much that eases off with speed (per m/s) */
+const BIKE_TURN = 2, BIKE_EASE = 0.025;
+
+/** where the rigged player's hips, wrists and ankles go; read off the grips, seats and pegs in scripts/blender */
+const RIDE: Record<string, RidePose> = {
+  tuktuk: { hip: [0, 0.96, 0.27], lean: 0.24, wrist: [0.32, 1.15, 0.695], grip: [0.32, 1.11, 0.78], ankle: [0.17, 0.47, 0.6], knees: 0.35 },
+  moto: { hip: [0, 1.03, -0.16], lean: 0.55, wrist: [0.3, 1.095, 0.37], grip: [0.295, 1.094, 0.4], ankle: [0.17, 0.52, -0.09], knees: 0.22, prop: [0.36, 0.12, 0.02] },
+  bicycle: { hip: [0, 1.03, -0.28], lean: 0.6, wrist: [0.27, 1.0, 0.2], grip: [0.267, 0.996, 0.24], ankle: [0.13, 0.42, 0.02], ankleR: [-0.13, 0.42, -0.28], knees: 0.12, prop: [0.33, 0.12, 0.02] },
+  escooter: { hip: [0, 1.03, -0.07], lean: 0.2, wrist: [0.185, 1.095, 0.335], grip: [0.185, 1.073, 0.39], ankle: [0.045, 0.29, 0.05], ankleR: [-0.045, 0.29, -0.26], knees: 0.15, stand: true },
+};
+
 const geoCache = new Map<number, THREE.BufferGeometry>();
 
 /** A vehicle the player can get into. Parked ones sit still; the one being driven uses arcade physics. */
@@ -56,6 +68,11 @@ export class Vehicle {
   readonly h: Handling;
   /** taken from traffic (rather than one of the hand-placed tuk-tuks) */
   taken = false;
+  /** a two-wheeler on its side after a hard crash: sliding, then lying there until someone picks it up */
+  fallen = false;
+  private slideX = 0;
+  private slideZ = 0;
+  private spin = 0;
   private roll = 0;
   private pitch = 0;
 
@@ -76,6 +93,8 @@ export class Vehicle {
     this.group.add(this.body);
   }
 
+  get ridePose(): RidePose | null { return RIDE[this.type.name] ?? null; }
+
   get mass() { return this.type.mass; }
   /** rough radius for "is the player next to it" and for the crowd */
   get reach() { return this.h.half + this.h.r; }
@@ -84,7 +103,33 @@ export class Vehicle {
     this.pos.set(x, 0, z);
     this.heading = heading;
     this.speed = 0;
+    this.fallen = false;
     this.roll = this.pitch = 0;
+    this.sync();
+  }
+
+  /** throw it on its side, sliding off at (vx, vz) */
+  topple(vx: number, vz: number) {
+    this.fallen = true;
+    this.slideX = vx; this.slideZ = vz;
+    this.spin = (Math.random() - 0.5) * 3;
+    this.speed = 0;
+    if (Math.abs(this.roll) < 0.02) this.roll = Math.random() < 0.5 ? -0.02 : 0.02;
+  }
+  standUp() { this.fallen = false; this.roll = this.pitch = 0; this.sync(); }
+
+  /** for vehicles nobody is driving */
+  coast(dt: number, collision: Collision, mask: LandMask) {
+    const v = Math.hypot(this.slideX, this.slideZ), flat = 1.36;
+    if (!this.fallen || (v < 0.05 && Math.abs(this.roll) >= flat)) return;
+    this.roll = Math.sign(this.roll) * Math.min(flat, Math.abs(this.roll) + dt * 5);
+    const x = this.pos.x + this.slideX * dt, z = this.pos.z + this.slideZ * dt;
+    if (isLand(mask, x, z)) { this.pos.x = x; this.pos.z = z; } else this.slideX = this.slideZ = 0;
+    const p = { x: this.pos.x, z: this.pos.z };
+    collision.resolve(p, this.h.r + 0.2, 0.2);
+    if (p.x !== this.pos.x || p.z !== this.pos.z) { this.slideX *= 0.3; this.slideZ *= 0.3; this.pos.x = p.x; this.pos.z = p.z; }
+    const f = Math.exp(-2.6 * dt);
+    this.slideX *= f; this.slideZ *= f; this.heading += this.spin * dt; this.spin *= f;
     this.sync();
   }
 
@@ -92,6 +137,12 @@ export class Vehicle {
   seat(out = new THREE.Vector3()) {
     const [x, y, z] = this.h.seat;
     return out.set(x, y, z).applyEuler(this.body.rotation).applyEuler(this.group.rotation).add(this.group.position);
+  }
+
+  /** the body's frame, tilt included: a rider posed in vehicle space goes here */
+  frame(o: THREE.Object3D) {
+    o.position.copy(this.group.position);
+    o.quaternion.copy(this.group.quaternion).multiply(this.body.quaternion);
   }
 
   /** distance from a point to the vehicle's outline (0 inside) */
@@ -132,9 +183,12 @@ export class Vehicle {
     if (brakeKey) this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), brake * 1.3 * dt);
 
     // steering gets tighter at low speed; long vehicles turn wider
-    const maxSteer = 0.62 / (1 + Math.abs(this.speed) * 0.09);
+    const v = Math.abs(this.speed);
+    let maxSteer = 0.62 / (1 + v * 0.09);
+    // a short two-wheeler would spin round on that much lock: hold it to a quick but steady turn
+    if (this.h.leans && v > 0.5) maxSteer = Math.min(maxSteer, Math.atan((wheelbase * (BIKE_TURN / (1 + BIKE_EASE * v))) / v));
     const target = -r * maxSteer;
-    this.steer += (target - this.steer) * (1 - Math.exp(-8 * dt));
+    this.steer += (target - this.steer) * (1 - Math.exp(-(this.h.leans ? 6 : 8) * dt));
     const yawRate = (this.speed * Math.tan(this.steer)) / wheelbase;
     this.heading += yawRate * dt;
 
@@ -197,7 +251,7 @@ export class Vehicle {
   }
 
   sync() {
-    this.group.position.set(this.pos.x, ROAD_Y, this.pos.z);
+    this.group.position.set(this.pos.x, ROAD_Y + (this.fallen ? 0.2 * Math.min(1, Math.abs(this.roll)) : 0), this.pos.z);
     this.group.rotation.set(0, this.heading, 0);
     this.body.rotation.set(this.pitch, 0, this.roll);
   }

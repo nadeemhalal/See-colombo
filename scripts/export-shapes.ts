@@ -28,7 +28,7 @@ writeFileSync(join(out, 'metrobus.json'), JSON.stringify(bus));
 
 const tower: Shape = { v: [], f: [], c: [] };
 const city = { landmarks: [{ id: 'lotus', x: 0, z: 0 }], roads: [] } as unknown as CityData;
-const { group } = buildLandmarks(city, { addPolygon() {} } as unknown as Collision);
+const { group } = buildLandmarks(city, { addPolygon() {}, addCircle() {} } as unknown as Collision);
 group.updateMatrixWorld(true);
 group.traverse((o) => {
   const m = o as THREE.Mesh;

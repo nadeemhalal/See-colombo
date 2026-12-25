@@ -58,7 +58,8 @@ export function buildWater() {
         #include <colorspace_fragment>
       }`,
   });
-  const geo = new THREE.PlaneGeometry(40000, 40000, 1, 1);
+  // split up so waves and glints stay steady (see buildGround)
+  const geo = new THREE.PlaneGeometry(40000, 40000, 80, 80);
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.y = -0.4;

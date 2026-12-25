@@ -1,4 +1,5 @@
 import type { Flat } from '../types';
+import type { Space } from './interiorKit';
 
 export interface Solid {
   rings: Flat[]; // [outer, ...holes]
@@ -27,6 +28,17 @@ export interface ResolveResult {
 /** Building footprints + tree trunks in a uniform grid, for the player and the camera. */
 export class Collision {
   private cells = new Map<number, (Solid | Circle)[]>();
+  /** walk-in interiors: inside one of their rooms, their own floors and walls count instead of the city's */
+  spaces: Space[] = [];
+
+  /** off while driving, so that nobody drives into a lobby */
+  indoors = true;
+
+  spaceAt(x: number, y: number, z: number): Space | null {
+    if (!this.indoors) return null;
+    for (const s of this.spaces) if (s.contains(x, y, z)) return s;
+    return null;
+  }
 
   private key(cx: number, cz: number) { return (cx + 10000) * 20000 + (cz + 10000); }
 
@@ -67,6 +79,8 @@ export class Collision {
 
   /** Highest roof under (x,z) that the feet are at or above (within `snap` metres). 0 = street level. */
   groundAt(x: number, z: number, feetY: number, snap = 0.35): number {
+    const sp = this.spaceAt(x, feetY + 0.3, z);
+    if (sp) { const y = sp.ground(x, z, feetY, snap); if (y > -Infinity) return y; }
     let g = 0;
     for (const it of this.near(x, z)) {
       if ('rings' in it) {
@@ -78,6 +92,8 @@ export class Collision {
 
   /** True if a point is inside something solid (used by the camera). */
   pointBlocked(x: number, y: number, z: number): boolean {
+    const sp = this.spaceAt(x, y, z);
+    if (sp) return sp.blocked(x, y, z);
     for (const it of this.near(x, z)) {
       if ('rings' in it) { if (y < it.h && this.inside(it, x, z)) return true; }
     }
@@ -86,6 +102,8 @@ export class Collision {
 
   /** Push a circle (x,z,r) out of everything taller than the feet. Mutates pos. */
   resolve(pos: { x: number; z: number }, r: number, feetY: number): ResolveResult {
+    const sp = this.spaceAt(pos.x, feetY + 0.3, pos.z);
+    if (sp) return sp.resolve(pos, r, feetY);
     let blockedBy = Infinity;
     for (let pass = 0; pass < 3; pass++) {
       let moved = false;

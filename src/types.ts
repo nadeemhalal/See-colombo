@@ -38,6 +38,10 @@ export interface Building {
   /** index into BUILDING_STYLES */
   s: number;
   n?: string;
+  /** set while loading: a hand-made model stands here instead (see src/world/itc.ts) */
+  model?: boolean;
+  /** set while loading: a named hotel, built without shopfronts or a street verandah */
+  hotel?: boolean;
 }
 
 export const AREA_KINDS = ['grass', 'park', 'wood', 'sand', 'paved', 'pitch', 'cemetery'] as const;

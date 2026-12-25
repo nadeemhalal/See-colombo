@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { BBOX, ORIGIN_FALLBACK, RAW_FILE, EXTRAS_FILE, OUT_FILE, LANDMARKS } from './config.ts';
 import { buildLandMask, isLand } from '../src/world/landmask.ts';
+import { fitBuildings } from './fit-buildings.ts';
 import {
   ROAD_TYPES, AREA_KINDS, BUILDING_STYLES,
   type Area, type Building, type CityData, type Flat, type Landmark, type Place, type Road,
@@ -276,7 +277,7 @@ for (const e of raw) {
 
   const isBuilding = (t.building && t.building !== 'no') ||
     (t['building:part'] && parseFloat(t.height) >= 60);
-  const isLotus = names(t).some((n) => /lotus tower/i.test(n));
+  const isLotus = !t.shop && names(t).some((n) => /lotus tower/i.test(n)); // not its ticket office
   if (isLotus) { lotusLL = centroidLL(e); continue; }
 
   if (e.type === 'relation') {
@@ -528,6 +529,8 @@ for (const def of LANDMARKS) {
   });
 }
 
+const lotusSite = landmarks.find((l) => l.id === 'lotus');
+
 // ---------- coastal train routes ----------
 // Shortest path over the main-line tracks from Maradana to the south edge of the map, preferring
 // ways named Coast(al) Line. The return route is penalised on the first route's edges so it takes
@@ -696,6 +699,10 @@ if (existsSync(EXTRAS_FILE)) {
 } else console.warn(`No ${EXTRAS_FILE}: run npm run data:extras for bus stops and traffic lights`);
 console.log(`Bus stops: ${busStops.length / 3}, bus stations: ${busStations.length}, traffic signals: ${signals.length / 2}`);
 
+// ---------- keep buildings off the streets ----------
+const fitted = fitBuildings(buildings, fillerCount, roads, trains?.routes ?? []);
+console.log('Fitted buildings to the streets:', fitted.stats);
+
 // ---------- write ----------
 const city: CityData = {
   version: 1,
@@ -704,9 +711,9 @@ const city: CityData = {
   origin: { lat: origin.lat, lon: origin.lon },
   bbox: BBOX,
   bounds,
-  roads, rails, buildings, areas, coast, water, land, waterways, piers,
-  trees: treesOut,
-  fillerCount,
+  roads, rails, buildings: fitted.buildings, areas, coast, water, land, waterways, piers,
+  trees: treesOut.filter((_, i) => !lotusSite || Math.hypot(treesOut[i - (i % 4)] - lotusSite.x, treesOut[i - (i % 4) + 1] - lotusSite.z) > 47), // none on the tower's podium
+  fillerCount: fitted.fillerCount,
   places,
   landmarks,
   trains,

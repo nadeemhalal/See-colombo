@@ -9,7 +9,9 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Real street layout, coastline, Beira Lake, rail lines, parks and trees from OpenStreetMap
 - ~5,400 real building footprints, with heights from OSM where tagged (e.g. Altair 240 m, One Galle Face 194 m)
 - ~9,200 generated "filler" buildings along streets where OSM has no footprints, so blocks aren't empty
-- Procedural Lotus Tower: stepped podium sized to sit clear of the surrounding roads, ribbed green shaft, two layers of lotus petals and an observation deck, with its night light show
+- Lotus Tower modelled from photographs on its real site by Beira Lake: 80 m round glass podium with a lamp-lit deck, tapering green shaft, a bud of 40 glass petals with LED ribs that light up at night, and a golden mast. Mostly green, with a turn in pink and blue every few minutes
+- ITC Ratnadipa and Sapphire Residences modelled from photos and published heights: two balconied towers (about 140 m and 224 m), the sky bridge, glass podium, slanted crowns, and diagonal ribs that glow gold at night ([src/world/itc.ts](src/world/itc.ts))
+- Altair (the tower leaning 13.8° against the straight one, diagrid front, planted terraces), Cinnamon Life at City of Dreams (the broken-outline hotel slab with its white maze lines, hanging glass boxes, patchwork podium and pool, plus the two apartment towers) and One Galle Face (both residential towers, the office tower, the Shangri-La and the mall) modelled the same way ([src/world/towers.ts](src/world/towers.ts)). Overall heights and storeys are published figures; smaller sizes are judged from photos
 - Third-person character: jog, sprint, walk, jump, climb low ledges, collides with buildings and trees, can't walk into the sea or lake. A rigged, skinned 3D body (one smooth mesh with a face, hands and hair; CC0 model by Quaternius) played with real animation clips: idle, walk, jog and sprint blended by speed with the feet matched to your pace, jump take-off and mid-air, jab and cross punches on the upper body only (so you can punch while walking), and a seated driving pose. If `public/models/player.glb` is missing, the game falls back to the older built-from-shapes figure with the player's own face
 - Five outfits (O to switch, remembered in the browser): palm shirt and cargos (default), office shirt and trousers, sarong and white shirt, t-shirt and jeans, batik shirt. On the rigged body the clothes are painted on by which bones each part of the skin follows (torso and upper arms = short-sleeved shirt, hips and legs = trousers, feet = shoes), so outfits change colour and print but not shape
 - Over-the-shoulder camera that pulls in when a wall is in the way
@@ -20,18 +22,21 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Lighting: about 4,500 orange sodium street lamps along the roads, lighting the road, pavement, walls, cars and people beneath them through a city-wide light map (light in the world, not glare on the screen); tuk-tuk headlight and glowing head and tail lights on traffic at night; a starry night sky with city glow; a lifted dusk so the street stays readable; soft bloom and a warm colour grade
 - Modelled trees and vehicles: leafy shade trees, coconut palms, tuk-tuks, cars, vans, buses and two-wheelers made in Blender. The trees near you are detailed and dissolve into a light version further off; soft contact shadows ground every vehicle and person, day and night
 - Photo textures with bumps on roads, pavements, lawns, bare ground, plaster walls and clay roofs, tinted by each surface's own colour
-- Buildings with depth: windows set back into the walls with frames, grilles and curtains, stocked shop interiors, roller shutters, trilingual signboards, sills, copings and air conditioners
+- Buildings with depth: windows set back into the walls with frames, grilles and curtains, stocked shop interiors, roller shutters, trilingual signboards, sills, copings and air conditioners. Walls stay behind the kerb, so no building stands in a street
 - Loading screen with five illustrated Colombo posters (Lotus Tower, kiribath, metro bus in Fort, Red Mosque, cricket at Galle Face) that drift while the city loads
 - Rotating minimap with street names, full-screen map with click-to-fast-travel
-- Drive anything: tuk-tuks are parked beside the spawn point and near most landmarks, and you can take any vehicle in traffic (saloon, hatchback, SUV, van, bus, metro bus, motorbike, bicycle, e-scooter). The driver climbs out and runs off; vehicles you leave stay where you left them. Each type has its own speed, acceleration, braking, turning circle and weight: a car does about 110 km/h, a bus is slow to start and wide in the turns, two-wheelers lean into corners, the bicycle has no engine noise, and you stand on the e-scooter. Taking vehicles is off near places of worship
-- Traffic on the real road network: tuk-tuks, saloons, Wagon R-style hatchbacks, SUVs, vans, red route buses and white-and-red metro buses (main roads only), motorbikes, bicycles and electric scooters, with riders on the two-wheelers. Every type has a detailed model for when you drive it and a light one for traffic, with curved bodies, recessed windows and lamps, wheel arches, spoked or steel wheels, door gaps, mirrors and number plates. Drives on the left, follows one-way streets, keeps a gap to the vehicle ahead, slows at junctions, stops at red traffic lights and honks if you block it. Buses pull in at bus stops
+- Drive anything: tuk-tuks are parked beside the spawn point and near most landmarks, and you can take any vehicle in traffic (saloon, hatchback, SUV, van, bus, metro bus, motorbike, bicycle, e-scooter). The driver climbs out and runs off; vehicles you leave stay where you left them. Each type has its own speed, acceleration, braking, turning circle and weight: a car does about 110 km/h, a bus is slow to start and wide in the turns, two-wheelers lean into corners, the bicycle has no engine noise, and you stand on the e-scooter. On open vehicles the character sits on the seat with hands on the grips and feet on the pegs, pedals or floor, and puts a foot down when stopped. Taking vehicles is off near places of worship
+- Traffic on the real road network: tuk-tuks, saloons, Wagon R-style hatchbacks, SUVs, vans, red route buses and white-and-red metro buses (main roads only), motorbikes, bicycles and electric scooters, with riders on the two-wheelers. Every type has a detailed model for when you drive it and a light one for traffic, with curved bodies, recessed windows and lamps, wheel arches, spoked or steel wheels, door gaps, mirrors and number plates. Drives on the left and follows one-way streets, steers round bends with the back wheels following the front, slows for corners, and brakes smoothly behind whatever is ahead. Side roads give way to main roads, entries give way on roundabouts, vehicles take turns at busy junctions and don't enter one they can't leave. They stop at red lights, overtake slow or stopped vehicles (and you) when the other side is clear, brake for people crossing, and honk if you block them. Two-wheelers keep left and lean into bends. Brake lights and indicators work. Buses pull in at bus stops
 - Street furniture from OpenStreetMap: about 170 bus shelters (and signs where there's no room for one), canopies at bus stations, traffic lights at about 75 signalled junctions and crossings (green, amber, red cycles), and raised platforms with canopies, benches and name boards at the railway stations
-- Pedestrians on the pavements, modelled in Blender with proper faces, hands and clothes (shirts, pleated sarees, sarongs, skirts that swing as they walk) and slightly different faces; they look about when they stand still: office workers, men in sarongs, women in sarees, dresses or hijabs, Gen Z groups in hoodies and caps, tourists with sun hats, cameras and backpacks, older people walking slower with a stoop, and school children in white uniforms. Some carry umbrellas, phones or shopping bags. Families, tourist couples, friends and school kids walk together, and scatter together if one of them is hit. They walk, stop and stand by the road, cross side streets, step around you, and jump out of the way of your tuk-tuk. Traffic stops for them. Fewer people are out late at night
+- Pedestrians on the pavements, modelled in Blender with proper faces, hands and clothes (shirts, pleated sarees, sarongs, skirts that swing as they walk) and slightly different faces; they look about when they stand still: office workers, men in sarongs, women in sarees, dresses or hijabs, Gen Z groups in hoodies and caps, tourists with sun hats, cameras and backpacks, older people walking slower with a stoop, and school children in white uniforms. Some carry umbrellas, phones or shopping bags. Families, tourist couples, friends and school kids walk together, and scatter together if one of them is hit. They follow the pavement round corners, wait at the kerb until the road is clear before crossing, cross big roads on the zebra crossings when the cars have a red light, stop and stand by the road, step around you, and jump out of the way of your tuk-tuk. Traffic stops for them. Fewer people are out late at night
 - Coastal line trains between Maradana and the south edge of the map, through Colombo Fort, Secretariat Halt, Kompannavidiya, Kollupitiya and Bambalapitiya. Two trains, one each way, on the left-hand track. They stop at every station for 25 seconds, sound the horn when leaving, and stop and sound the horn if you or a car are on the line. Board at any stopped train's door (E), ride standing in the doorway, and get off at any stop
 - Fighting and crashes: punch with F or the left mouse button and people are knocked down, lie there, then get up and run off. Hit people with the tuk-tuk at speed and they go down too. Ramming traffic shares momentum by mass: a bicycle or scooter is thrown aside and falls over, a car is shoved and spun, a bus barely moves and stops you dead. Crashed vehicles slide to a halt and then rejoin traffic. None of this works within 120 m of the Red Mosque, Gangaramaya Temple or Seema Malaka (places of worship are exploration only)
 - Aircraft overhead: airliners crossing high on the Bandaranaike approach and departure routes, and a lower turboprop, with navigation lights and strobes at night
 - Tuk-tuk taxi jobs: while you drive a tuk-tuk, someone nearby steps to the kerb and waves you down (yellow marker, also on the minimap). Stop beside them to pick them up (they sit on the back bench), then drive to the landmark they ask for (a tall yellow beam marks the drop-off) and stop there. You're paid a metered fare (Rs 100 for the first km, then Rs 85 a km) plus a tip of up to 30% for beating the tip time without bumps. Money is saved in the browser. Tap J to skip a fare (a passenger on board gets out unpaid); hold J to turn jobs on or off
 - Roads, bridges and causeways are walkable everywhere, so you can walk from Galle Face to the Lotus Tower
+- Helicopters, light planes and jets to fly (`src/player/aircraft.ts`). Helicopters wait on eight helipads: Galle Face Green, the Lotus Tower grounds, the roofs of One Galle Face, Shangri-La, Altair, Cinnamon Life and ITC Ratnadipa, and the airstrip. Planes and jets start from a made-up airstrip on Port City's empty land
+- Walk into One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and ten hotels (Shangri-La, Cinnamon Life, Hilton, Taj Samudra, Cinnamon Grand, Cinnamon Lakeside, Galadari, Mövenpick, Grand Oriental, Galle Face Hotel), with working lifts and escalators, sky lounges, the Lotus Tower's observation deck and most roofs
+- Hard crashes (above about 20 km/h) throw riders off two-wheelers, yours included, and knock people down; everyone gets up again. Gentle bumps do nothing
 - Synthesised sound: tuk-tuk engine, horns, train horn, bumps (N to mute)
 - Road and district readout, district banner, landmark cards and a 40-landmark checklist (saved in the browser): Fort and Pettah, Independence Square, the Racecourse, Nelum Pokuna, BMICH, Kotahena's churches and kovils, Wolvendaal Church, the stadiums, the malls on Galle Road, Port City and the Kelani bridge
 
@@ -58,7 +63,7 @@ This runs three steps:
 
 1. `npm run data:fetch` downloads the map area (about 40 MB) from the OpenStreetMap Overpass API into `data/raw/` (ignored by git).
 2. `npm run data:extras` downloads the bus stops and traffic signals (small) into `data/raw/`.
-3. `npm run data:build` converts it to local metres, generates filler buildings and trees, and writes `public/data/city.json`.
+3. `npm run data:build` converts it to local metres, generates filler buildings and trees, keeps buildings off the streets, and writes `public/data/city.json`. (`npm run data:fit` does only that fitting step on an existing file.)
 
 Map area, origin and landmark list are in [scripts/config.ts](scripts/config.ts).
 
@@ -130,6 +135,11 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | A / D | Steer (driving) |
 | Space | Brake (driving) |
 | Q | Horn |
+| Enter | Get in or out of an aircraft (when it has landed), or call a lift |
+| Space / C | Flying: up / down. Planes need speed first: hold W, then Space |
+| W / S, A / D | Flying: speed (throttle in planes), turn |
+| Shift | Afterburner (jet) |
+| 1 to 9 | In a lift: go to that floor |
 | J | Tap: skip the current taxi fare. Hold: taxi jobs on or off |
 | N | Mute sound |
 | R | Back to Galle Face Green |
@@ -153,8 +163,8 @@ scripts/            map data pipeline (Node, run with tsx)
 src/
   types.ts          city.json format (shared by scripts and game)
   main.ts           game setup and main loop
-  world/            ground, water, roads, buildings, trees, Lotus Tower, sky/sun, collision, land mask
-  player/           input, rigged character (riggedCharacter.ts) and the fallback shape figure, movement, camera
+  world/            ground, water, roads, buildings, trees, Lotus Tower, ITC Ratnadipa, other hand-made towers, interiors, airstrip and helipads, sky/sun, collision, land mask
+  player/           aircraft and falls, input, rigged character (riggedCharacter.ts) and the fallback shape figure, movement, camera
   game/             tuk-tuk taxi jobs
   traffic/          road graph, vehicle models, traffic simulation
   people/           pedestrian models (shader-animated) and simulation
@@ -173,8 +183,11 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 
 ## Known limitations
 
+- Interiors are imagined; only the buildings around them follow the map. Kingsbury has no entrance because it isn't named in the map data. The Galle Face Hotel has only its lobby.
+- Flying is arcade style: aircraft level themselves, turn back past the edge of the map, and a wrecked one returns to its pad after 14 seconds.
 - The player model is a placeholder: the free Quaternius "Superhero" base body (athletic build, stylised face), not a likeness of the player. Clothes are painted onto the skin, so a sarong has the same shape as trousers and shirts are skin-tight. A model of your own can replace it (see "Player model" above).
 - The rigged body has no facial animation (no blinking or talking) and no separate pose for handlebars or a car seat; every vehicle uses the same driving pose.
+- OpenStreetMap has no real road widths, so walls that stuck out into a street are pulled back behind its kerb (about 10,000 buildings, mostly by a metre or two), and a street that ran through a building divides or trims it. Service lanes under a building are left as mapped.
 - Filler buildings are guesses. They follow streets but won't match real buildings.
 - Building heights without OSM tags are estimated from footprint size and area.
 - Ground is flat (Colombo is mostly 0 to 10 m). Elevation data is planned for v0.3.
@@ -182,11 +195,11 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 - Train routes come from OSM. Where OSM maps the double track as one line, the build step draws a second track 3.8 m away so trains in each direction have their own. Trains leave the map at the south edge and come back about a minute later.
 - Only the coastal line runs. The Main Line and Kelani Valley Line tracks are drawn but have no trains.
 - Crashes are arcade physics: no damage, no injuries shown, and traffic vehicles don't crash into each other on their own. The no-fighting zone covers the places of worship in the landmark list (mosques, temples, churches and kovils); smaller ones elsewhere in the city are not covered yet.
-- Pedestrians are built from simple shapes in code (no downloaded models) and cross wherever their path takes them (no zebra crossings yet). They walk through trees and lamp posts.
-- Traffic lights are placed from OSM signal nodes; junctions OSM doesn't tag have none. Pedestrians don't wait for the lights yet. Vehicles stuck in a gridlock for 7 seconds (not at a red light) pass through each other to clear it.
+- Pedestrians are built from simple shapes in code (no downloaded models). Zebra crossings are only drawn at signalled junctions. People walk through trees and lamp posts.
+- Traffic lights are placed from OSM signal nodes; junctions OSM doesn't tag have none. Heavy queues still build up at busy roundabouts. Vehicles stuck for 30 seconds (not at a red light) pass through each other to clear it; ones you can't see are moved elsewhere after 12.
 - The metro bus copies the colours of the Lanka Metro Transit buses but not their logo.
 - Traffic only exists within about 300 m of you; it spawns out of view and despawns behind you.
-- The character sits the same way in every vehicle (no separate pose for a car seat or handlebars), and there are no doors opening or exit animations.
+- There are no doors opening or exit animations, and handlebars and pedals don't move with the rider.
 - On integrated graphics (e.g. Intel Iris Xe) the game starts on Low quality: 1x resolution, FXAA instead of multisampling, smaller shadow map. Distant people, trees and street furniture are drawn simpler and without shadows, which keeps a typical frame around 300 draw calls and 2.2M triangles. Expect 30 to 60 fps there; press G for High on a stronger GPU.
 - The map file (public/data/city.json, 9 MB, about 3 MB compressed) is loaded in one go at start; it is not streamed yet.
 - Lamp light is painted at about 2.5 m per pixel, so pools are soft rather than sharp-edged.

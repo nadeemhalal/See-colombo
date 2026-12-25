@@ -11,11 +11,20 @@ export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
   const { minX, minZ } = mask;
   const W = mask.w * mask.res, H = mask.h * mask.res;
   const margin = 6000;
-  const geo = new THREE.PlaneGeometry(W + margin * 2, H + margin * 2, 1, 1);
+  // A grid, not one big sheet: across a triangle kilometres wide the graphics chip places the texture and
+  // shadows inexactly, and they shake as the camera moves. The outermost ring of cells is the margin.
+  const CELL = 200;
+  const nx = Math.ceil(W / CELL), nz = Math.ceil(H / CELL);
+  const geo = new THREE.PlaneGeometry(1, 1, nx + 2, nz + 2);
   geo.rotateX(-Math.PI / 2);
-  geo.translate(minX + W / 2, 0, minZ + H / 2);
-  // uv maps the mask rectangle to [0,1]; outside it the texture clamps to its edge
   const pos = geo.getAttribute('position');
+  const line = (i: number, n: number, min: number, size: number) =>
+    i === 0 ? min - margin : i === n + 2 ? min + size + margin : min + ((i - 1) / n) * size;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setXYZ(i, line(i % (nx + 3), nx, minX, W), 0, line(Math.floor(i / (nx + 3)), nz, minZ, H));
+  }
+  geo.computeBoundingSphere();
+  // uv maps the mask rectangle to [0,1]; outside it the texture clamps to its edge
   const uv = geo.getAttribute('uv');
   for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) - minX) / W, (pos.getZ(i) - minZ) / H);
 

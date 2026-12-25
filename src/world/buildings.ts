@@ -128,6 +128,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
   interface Chunk { key: string; cx: number; cz: number; ids: number[]; detail: THREE.Object3D[] | null; lod: THREE.InstancedMesh | null; lodStart: number; lodSaved: Float32Array | null; trim: number[] }
   const chunkMap = new Map<string, Chunk>();
   city.buildings.forEach((b, i) => {
+    if (b.model) return;
     const n = b.p.length / 2;
     let x = 0, z = 0;
     for (let k = 0; k < n; k++) { x += b.p[k * 2]; z += b.p[k * 2 + 1]; }
@@ -141,7 +142,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
   function addBuilding(b: Building, i: number) {
     const style = BUILDING_STYLES[b.s];
     const r0 = hash(i + 0.13), r1 = hash(i + 7.7), r2 = hash(i + 3.3), r3 = hash(i + 5.1);
-    const pastel = (style === 'plain' && r0 < 0.42) || (style === 'house' && r0 < 0.3);
+    const pastel = !b.hotel && (style === 'plain' && r0 < 0.42) || (style === 'house' && r0 < 0.3);
     const pal = pastel ? PALETTES.pastel : PALETTES[style];
     wallCol.setHex(pal[Math.floor(r1 * pal.length)]);
     wallCol.offsetHSL(0, -0.03 * r2, (r2 - 0.5) * 0.07);
@@ -157,17 +158,17 @@ export function buildBuildings(city: CityData): BuildingMeshes {
     const tower = b.h >= 40 && style !== 'colonial' && style !== 'glass';
     const seed = [hash(i * 1.37), tower ? (r3 < 0.35 ? 1 : TOWER) : b.s];
     const A = area(b.p);
-    const shop = style === 'plain' && b.h < 18;
-    const flats = (style === 'plain' || style === 'house') && b.h >= 13 && b.h < 40 && A > 120;
+    const shop = style === 'plain' && b.h < 18 && !b.hotel;
+    const flats = (style === 'plain' || style === 'house') && b.h >= 13 && b.h < 40 && A > 120 && !b.hotel;
 
     // small houses (and some low colonial buildings) get red clay tile hip roofs
     const hip = !b.holes?.length && n <= 12 && A < 360 && b.h < 11 &&
       (style === 'house' || (style === 'colonial' && r3 < 0.5) || (style === 'plain' && b.h < 7 && r3 < 0.35));
     if (hip && style === 'plain') seed[1] = 3; // little shops with tiled roofs look like houses
     if (shop && !hip) shopFronts(mb, b.p, b.h, wallCol, seed, i);
-    else walls(mb, b.p, b.h, wallCol, seed, !hip, FACADE, -0.3, style === 'plain' && !tower && !hip ? i : -1);
+    else walls(mb, b.p, b.h, wallCol, seed, !hip, FACADE, -0.3, style === 'plain' && !tower && !hip && !b.hotel ? i : -1);
     for (const ring of b.holes ?? []) walls(mb, ring, b.h, wallCol, seed, !hip);
-    if (style === 'colonial' && b.h >= 6.5 && !hip) arcade(mb, b.p, wallCol, seed);
+    if (style === 'colonial' && b.h >= 6.5 && !hip && !b.hotel) arcade(mb, b.p, wallCol, seed);
     if (flats && r2 < 0.75) balconies(mb, b.p, b.h, ledgeCol, seed, i);
     if (hip) {
       roofCol.setHex(TILE[Math.floor(r2 * TILE.length)]).offsetHSL(0, 0, (r3 - 0.5) * 0.06);
