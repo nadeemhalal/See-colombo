@@ -239,3 +239,5 @@ body.touch:has(#lift.show) #job { visibility: hidden; }
   body.touch #speed { bottom: calc(282px + var(--b)); }
   body.touch #banner { top: 38%; }
 }
+/* no room beside the street name on an upright phone */
+@media (orientation: portrait) and (max-width: 520px) { body.touch #found { display: none; } }
