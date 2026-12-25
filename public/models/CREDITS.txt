@@ -6,3 +6,8 @@ License: CC0 1.0 Universal (public domain). No attribution required; credited wi
 
 Built with: npm run model -- --anims <AnimationLibrary_Godot_Standard.glb>
   --body <Superhero_Male_FullBody.gltf> --part <Hair_SimpleParted.gltf>
+
+trees.glb, foliage.webp, tuktuk.glb, tuktuk-traffic.glb
+
+Original work, made for this project by the scripts in scripts/blender. No outside assets.
+Built with: npm run scenery

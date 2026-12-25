@@ -91,7 +91,7 @@ export function addLampLight<T extends THREE.MeshStandardMaterial>(mat: T, stren
           lamp *= 0.55 + 0.45 * max(dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.0);
           // dark asphalt needs the full boost to read; pale walls and white vehicles get less so they don't glare
           float albedo = dot(material.diffuseColor, vec3(0.2126, 0.7152, 0.0722));
-          reflectedLight.directDiffuse += material.diffuseColor * uLampColor * lamp * uLampOn * ${(5.0 * strength).toFixed(2)} * (1.0 - 0.65 * smoothstep(0.08, 0.7, albedo));
+          reflectedLight.directDiffuse += material.diffuseColor * uLampColor * lamp * uLampOn * ${(4.3 * strength).toFixed(2)} * (1.0 - 0.65 * smoothstep(0.08, 0.7, albedo));
         }`);
   };
   mat.customProgramCacheKey = () => (prevKey ? prevKey() : prevSrc) + '|lamp';

@@ -12,7 +12,10 @@
     "data:extras": "tsx scripts/fetch-extras.ts",
     "data:build": "tsx scripts/build-city.ts",
     "data": "npm run data:fetch && npm run data:extras && npm run data:build",
-    "model": "tsx scripts/build-player.ts"
+    "model": "tsx scripts/build-player.ts",
+    "scenery": "tsx scripts/build-scenery.ts",
+    "textures": "tsx scripts/build-textures.ts",
+    "posters": "tsx scripts/build-posters.ts"
   },
   "dependencies": {
     "three": "^0.187.0"

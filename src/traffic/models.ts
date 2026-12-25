@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addLampLight } from '../world/lamplight';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Vehicles are single merged geometries with vertex colours. Parts coloured WHITE take the
@@ -210,8 +211,65 @@ function carBody(c: CarSpec): Part[] {
   return parts;
 }
 
+/**
+ * Finish of each material name used in the Blender models (scripts/blender): colour (WHITE takes the
+ * vehicle's own colour), and how much rougher or more metallic than plain paint it is.
+ */
+const FINISH: Record<string, { hex: number; rough?: number; metal?: number }> = {
+  paint: { hex: WHITE, rough: -0.24 }, canvas: { hex: 0x24262a, rough: 0.42 }, glass: { hex: 0x18222a, rough: -0.42, metal: 0.1 },
+  dark: { hex: 0x2b2c2e, rough: 0.2 }, tyre: { hex: 0x1b1b1c, rough: 0.42 }, chrome: { hex: 0xc4c8cc, rough: -0.3, metal: 0.8 },
+  rim: { hex: 0xb4b8bc, rough: -0.15, metal: 0.45 }, seat: { hex: 0x5a2a20, rough: 0.1 }, floor: { hex: 0x3c3d3e, rough: 0.4 },
+  head: { hex: HEAD, rough: -0.35 }, tail: { hex: TAIL, rough: -0.3 }, amber: { hex: 0xd9780f, rough: -0.3 }, plate: { hex: PLATE },
+};
+
+let tukModel: Part | null = null;
+let tukTraffic: Part | null = null;
+
+/** One geometry with the vehicle material's attributes from a Blender model. */
+async function loadModel(url: string): Promise<Part | null> {
+  try {
+    const gltf = await new GLTFLoader().loadAsync(url);
+    const parts: Part[] = [];
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const f = FINISH[(mesh.material as THREE.Material).name] ?? FINISH.dark;
+      const src = mesh.geometry, n = src.getAttribute('position').count;
+      const g = new THREE.BufferGeometry();
+      g.setIndex(src.index);
+      g.setAttribute('position', src.getAttribute('position'));
+      g.setAttribute('normal', src.getAttribute('normal'));
+      const c = new THREE.Color(f.hex), shade = src.getAttribute('color');
+      const color = new Float32Array(n * 3), surf = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        color.set([c.r, c.g, c.b], i * 3);
+        // the model carries how open to the sky each point is (1 open, 0 closed in)
+        surf.set([shade ? 1 - shade.getX(i) : 0, f.rough ?? 0, f.metal ?? 0], i * 3);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+      g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 3));
+      g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(n).fill(f.hex === HEAD ? 1 : f.hex === TAIL ? 2 : 0), 1));
+      g.applyMatrix4(mesh.matrixWorld);
+      parts.push(g);
+    });
+    const merged = mergeGeometries(parts);
+    merged.computeBoundingSphere();
+    return merged;
+  } catch (e) {
+    console.warn(`Could not load ${url}, using the simple shape`, e);
+    return null;
+  }
+}
+
+/** Load the modelled vehicles: call before building traffic. Whatever fails keeps its simple built-in shape. */
+export async function loadVehicleModels(base: string) {
+  [tukModel, tukTraffic] = await Promise.all([loadModel(`${base}tuktuk.glb`), loadModel(`${base}tuktuk-traffic.glb`)]);
+}
+
 /** Bajaj-style three-wheeler. Seat top for the driver is at y = 0.86, z = 0.32. */
 export function tukTuk(): Part {
+  if (tukTraffic) return tukTraffic;
   const parts: Part[] = [
     slab([[-1.18, 0.32], [-1.2, 0.5], [1.0, 0.5], [1.05, 0.36], [0.95, 0.3]], 1.16, WHITE, { bevel: 0.03 }), // floor pan
     slab([[-1.25, 0.5], [-1.3, 0.72], [-1.22, 1.05], [0.25, 1.05], [0.36, 0.8], [0.3, 0.5]], 1.28, WHITE, { bevel: 0.07 }), // rear tub
@@ -507,7 +565,7 @@ export interface VehicleType {
 }
 
 export const VEHICLE_TYPES: VehicleType[] = [
-  { name: 'tuktuk', label: 'tuk-tuk', geo: tukTuk, len: 2.6, width: 1.32, maxSpeed: 11, weight: 0.4, mass: 0.45,
+  { name: 'tuktuk', label: 'tuk-tuk', geo: tukTuk, bare: () => tukModel ?? tukTuk(), len: 2.6, width: 1.32, maxSpeed: 11, weight: 0.4, mass: 0.45,
     colors: [0xb3201e, 0x1f7a3a, 0x1b4f9c, 0xe0b400, 0x5a1a1a, 0x1c1c1c, 0x3c8fd6, 0x7a1f6b] },
   { name: 'car', label: 'car', geo: car, len: 4.4, width: 1.78, maxSpeed: 13, weight: 0.09, mass: 1.25,
     colors: [0xf2f2f2, 0xb8bcc0, 0x1a1a1a, 0x5d6166, 0x8c1c1c, 0x1f3f75, 0xe8e2d0] },
@@ -538,22 +596,35 @@ export const vehicleMaterial = () => {
     sh.uniforms.uNight = uVehicleNight;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute float aGlow; varying float vGlow; varying float vTint;`)
+        attribute float aGlow; varying float vGlow; varying float vTint;
+        // x: closed in from the sky, y: rougher (+) or glossier (-), z: more metallic; all 0 on simple shapes
+        attribute vec3 aSurf; varying vec3 vSurf;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vGlow = aGlow;`)
+        vGlow = aGlow; vSurf = aSurf;`)
       // only the white parts take the body colour; chrome, plates, stripes keep their own
       .replace('#include <color_vertex>', `#include <color_vertex>
         vTint = step(2.99, color.r + color.g + color.b);
         vColor.xyz = mix(color.xyz, vColor.xyz, vTint);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uNight; varying float vGlow; varying float vTint;`)
+        uniform float uNight; varying float vGlow; varying float vTint; varying vec3 vSurf;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb *= 1.0 - 0.8 * vSurf.x;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor + vSurf.y, 0.05, 1.0);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = clamp(metalnessFactor + vSurf.z, 0.0, 1.0);`)
+      // the sky's reflection is kept low for dull surfaces; polished ones show it
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        #ifdef USE_ENVMAP
+        radiance *= 1.0 + 9.0 * max(-vSurf.y, 0.0) * (1.0 - 0.8 * vSurf.x);
+        #endif`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( mix(vec3(1.0), diffuse, vTint), opacity );')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (vGlow > 0.5 && vGlow < 1.5) totalEmissiveRadiance += vec3(1.0, 0.92, 0.75) * (0.1 + 1.3 * uNight);
         else if (vGlow > 1.5) totalEmissiveRadiance += vec3(1.0, 0.06, 0.03) * (0.04 + 1.1 * uNight);`);
   };
-  m.customProgramCacheKey = () => 'vehicle-glow-v2';
+  m.customProgramCacheKey = () => 'vehicle-glow-v3';
   addLampLight(m);
   return m;
 };

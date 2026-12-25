@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SURFACE_GLSL, TILE as REPEAT, useTextures } from './surfaceTextures';
 import { addLampLight } from './lamplight';
 import type { Building, CityData, Flat } from '../types';
 import { BUILDING_STYLES, ROAD_TYPES } from '../types';
@@ -482,16 +483,21 @@ export function buildBuildings(city: CityData): BuildingMeshes {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.0 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uNight;
+    const samplers = useTextures(shader.uniforms, ['plaster', 'tiles']);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aWall; attribute vec2 aSeed;
-        varying vec3 vWall; varying vec2 vSeed;`)
+        varying vec3 vWall; varying vec2 vSeed; varying vec3 vRel; varying vec3 vFace;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vWall = aWall; vSeed = aSeed;`);
+        vWall = aWall; vSeed = aSeed;
+        vRel = (modelMatrix * vec4(position, 1.0)).xyz - cameraPosition; vFace = normal;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uNight;
-        varying vec3 vWall; varying vec2 vSeed;
+        varying vec3 vWall; varying vec2 vSeed; varying vec3 vRel; varying vec3 vFace;
+        ${samplers}
+        ${SURFACE_GLSL}
+        vec3 fN, fT, fB;
         float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vnoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -506,6 +512,16 @@ export function buildBuildings(city: CityData): BuildingMeshes {
       .replace('#include <color_fragment>', `#include <color_fragment>
         gWin = 0.0; gGlass = 0.0; gLit = vec3(0.0);
         float tag = vWall.z;
+        // texture axes on this face: T runs level along it, B up it
+        fN = normalize(vFace);
+        fT = abs(fN.y) > 0.97 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(fN.z, 0.0, -fN.x));
+        fB = cross(fN, fT);
+        vec2 fp = vec2(dot(vRel, fT), dot(vRel, fB)), fc = vec2(dot(cameraPosition, fT), dot(cameraPosition, fB));
+        vec2 fdx = dFdx(fp), fdy = dFdy(fp);
+        if (tag > 2.5 && tag < 3.5) surf(tex_tiles, nor_tiles, fp, fc, fdx, fdy, ${REPEAT.tiles.toFixed(1)}, 0.6);
+        else if (tag < 3.5 || tag > 4.5) surf(tex_plaster, nor_plaster, fp, fc, fdx, fdy, ${REPEAT.plaster.toFixed(1)}, 0.6);
+        // plaster stains are softened so freshly painted walls don't all look derelict
+        diffuseColor.rgb *= tag > 2.5 && tag < 3.5 ? sCol : mix(vec3(1.0), sCol, 0.62);
         // weathered plaster: broad blotches and fine grain
         float blotch = vnoise(vWall.xy * vec2(0.35, 0.5) + vSeed.x * 50.0);
         float grain = vnoise(vWall.xy * 6.0);
@@ -533,11 +549,7 @@ export function buildBuildings(city: CityData): BuildingMeshes {
             diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(-0.2, 0.4, y));
           }
         } else if (tag > 2.5) {
-          // clay tiles: rows of courses with staggered joints
-          float row = vWall.y * 3.4;
-          float course = smoothstep(0.0, 0.18, fract(row));
-          float joint = step(0.07, fract(vWall.x * 4.0 + floor(row) * 0.5));
-          diffuseColor.rgb *= (0.74 + 0.26 * course) * (0.9 + 0.1 * joint);
+          // clay tiles: sun-bleached and mossy patches
           diffuseColor.rgb *= 0.82 + 0.3 * blotch;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.28, 0.27, 0.24), smoothstep(0.62, 0.9, vnoise(vWall.xy * 1.3 + 7.0)) * 0.35);
         } else if (tag < 0.5) {
@@ -639,6 +651,11 @@ export function buildBuildings(city: CityData): BuildingMeshes {
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.12, gWin);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec3 bump = vec3(sNor.xy * (1.0 - gWin), sNor.z); // window glass stays flat
+          normal = normalize((viewMatrix * vec4(fT * bump.x + fB * bump.y + fN * bump.z, 0.0)).xyz);
+        }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = mix(metalnessFactor, 0.3, gWin * gGlass);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>

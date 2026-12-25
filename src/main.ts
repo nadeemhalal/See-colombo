@@ -7,14 +7,15 @@ import { buildGround, buildSurfaces } from './world/ground';
 import { buildWater } from './world/water';
 import { buildBuildings } from './world/buildings';
 import { cullByDistance } from './world/geom';
-import { buildTrees } from './world/trees';
+import { Trees } from './world/trees';
+import { ContactShadows } from './world/contactShadows';
 import { buildLandmarks } from './world/landmarks';
 import { Environment } from './world/environment';
 import { StreetLights } from './world/streetlights';
 import { Planes } from './world/planes';
 import { Post } from './world/post';
 import { detectQuality, applyQuality, saveQuality } from './world/quality';
-import { setVehicleNight, VEHICLE_TYPES } from './traffic/models';
+import { setVehicleNight, VEHICLE_TYPES, loadVehicleModels } from './traffic/models';
 import { StreetFurniture } from './world/streetFurniture';
 import { Input } from './player/input';
 import { Character } from './player/character';
@@ -34,7 +35,10 @@ import { Trains, type Door } from './trains/trains';
 import { Sound } from './audio';
 
 const $ = (id: string) => document.getElementById(id)!;
-const setLoading = (msg: string) => { $('loading-msg').textContent = msg; };
+const setLoading = (msg: string, done?: number) => {
+  $('loading-msg').textContent = msg;
+  if (done !== undefined) $('loading-bar').style.transform = `scaleX(${done})`;
+};
 // yield so the loading text can paint (setTimeout, not rAF, so a hidden tab still loads)
 const nextFrame = () => new Promise((r) => setTimeout(r, 16));
 
@@ -47,12 +51,12 @@ function saveVisited(v: Set<string>) {
 }
 
 async function main() {
-  setLoading('Downloading Colombo map data…');
+  setLoading('Downloading Colombo map data…', 0.05);
   const res = await fetch(`${import.meta.env.BASE_URL}data/city.json`);
   if (!res.ok) throw new Error(`Could not load city data (${res.status}). Run "npm run data" first.`);
   const city = (await res.json()) as CityData;
 
-  setLoading('Mapping the coastline and Beira Lake…');
+  setLoading('Mapping the coastline and Beira Lake…', 0.15);
   await nextFrame();
   // roads are always walkable and drivable: this paints bridges over Beira Lake and the canals back
   // as land (otherwise they are invisible walls) along with piers and breakwaters
@@ -60,7 +64,9 @@ async function main() {
     city.piers.concat(city.roads.map((r) => ({ w: r.w + 1, p: r.p }))), city.land);
 
   const canvas = $('game') as HTMLCanvasElement;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+  // reversed depth keeps far-off surfaces from flickering and lets the GPU skip hidden pixels; three.js
+  // falls back to the (much slower) logarithmic depth buffer where the browser lacks it
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, reversedDepthBuffer: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.setSize(canvas.clientWidth || 1, canvas.clientHeight || 1, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -70,7 +76,7 @@ async function main() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 9000);
 
-  setLoading(`Raising ${city.buildings.length.toLocaleString()} buildings…`);
+  setLoading(`Raising ${city.buildings.length.toLocaleString()} buildings…`, 0.25);
   await nextFrame();
   const collision = new Collision();
   for (const b of city.buildings) collision.addPolygon(b.p, b.holes, b.h);
@@ -80,14 +86,16 @@ async function main() {
   const buildings = buildBuildings(city);
   scene.add(buildings.group);
 
-  setLoading(`Planting ${(city.trees.length / 4).toLocaleString()} trees…`);
+  setLoading(`Planting ${(city.trees.length / 4).toLocaleString()} trees…`, 0.5);
   await nextFrame();
-  const trees = buildTrees(city, collision);
-  scene.add(trees);
+  const trees = await Trees.load(city, collision, `${import.meta.env.BASE_URL}models/`);
+  scene.add(trees.far, trees.near);
   const landmarks = buildLandmarks(city, collision);
   scene.add(landmarks.group);
   const lamps = new StreetLights(city, mask, collision);
   scene.add(lamps.group);
+  const contact = new ContactShadows();
+  scene.add(contact.mesh);
   const planes = new Planes();
   scene.add(planes.group);
   let quality = detectQuality(renderer);
@@ -98,7 +106,7 @@ async function main() {
   headlight.position.set(0, 1.05, 1.3);
   headlight.target.position.set(0, 0, 14);
 
-  setLoading('Drawing the map…');
+  setLoading('Drawing the map…', 0.65);
   await nextFrame();
   const visited = loadVisited();
   const cityMap = renderCityMap(city, mask);
@@ -109,7 +117,7 @@ async function main() {
   // player
   const input = new Input(canvas);
   // the rigged model if public/models/player.glb is there, otherwise the built-in shape figure
-  setLoading('Dressing the player…');
+  setLoading('Dressing the player…', 0.72);
   const character: PlayerFigure = (await RiggedCharacter.load(`${import.meta.env.BASE_URL}models/player.glb`)) ?? new Character();
   scene.add(character.root);
   try { character.setOutfit(Number(localStorage.getItem('seeColombo.outfit') ?? 0) || 0); } catch { /* storage blocked */ }
@@ -126,8 +134,9 @@ async function main() {
   };
 
   // traffic and tuk-tuks
-  setLoading('Starting the traffic and people…');
+  setLoading('Starting the traffic and people…', 0.82);
   await nextFrame();
+  await loadVehicleModels(`${import.meta.env.BASE_URL}models/`);
   const graph = new RoadGraph(city);
   const gf = city.landmarks.find((l) => l.id === 'gallefacegreen');
   const traffic = new Traffic(graph, new THREE.Vector3(gf?.x ?? 0, 0, gf?.z ?? 0));
@@ -286,10 +295,9 @@ async function main() {
 
   // overlays
   const start = $('start');
-  setLoading('');
-  $('loading').classList.add('hidden');
-  setTimeout(() => ($('loading').style.display = 'none'), 600);
-  start.classList.add('show');
+  const loading = $('loading');
+  setLoading('Press any key to start', 1);
+  loading.classList.add('ready');
   // pause: Esc pauses and Esc resumes; any key (or a click) starts the game, so no clicking is needed
   let started = false;
   let paused = true;
@@ -309,7 +317,14 @@ async function main() {
     else input.unlock();
   };
   let wasLocked = false;
-  const resume = () => { started = true; setPaused(false); };
+  const resume = () => {
+    if (!started) {
+      loading.classList.add('hidden');
+      setTimeout(() => loading.remove(), 700);
+    }
+    started = true;
+    setPaused(false);
+  };
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
       if (!started || bigmap.open) return;
@@ -321,6 +336,7 @@ async function main() {
   });
   trains.onHorn = (x, z, long) => sound.trainHorn(Math.max(0, 1 - Math.hypot(x - player.pos.x, z - player.pos.z) / 350), long);
   traffic.onHonk = (d) => sound.horn(Math.max(0, 1 - d / 40) * 0.7, 0.85 + Math.random() * 0.4);
+  loading.addEventListener('click', resume);
   start.addEventListener('click', resume);
   // left mouse also punches (F on the keyboard)
   let punchQueued = false;
@@ -517,12 +533,20 @@ async function main() {
     for (let i = trainCount; i < others.length; i++) onLine.push(others[i]);
     trains.update(dt, onLine);
 
+    contact.begin();
+    for (const a of traffic.agents) if (a.edge >= 0) contact.add(a.x, a.z, a.heading, VEHICLE_TYPES[a.type].width / 2, VEHICLE_TYPES[a.type].len / 2);
+    for (const tk of parked) contact.add(tk.pos.x, tk.pos.z, tk.heading, tk.type.width / 2, tk.type.len / 2);
+    for (const p of people) contact.add(p.x, p.z, 0, 0.3, 0.3, 0.45);
+    if (!driving && !riding && player.pos.y < 0.5) contact.add(player.pos.x, player.pos.z, 0, 0.32, 0.32, 0.5 * (1 - player.pos.y * 2));
+    contact.end();
+
     env.update(minutes, dayOfYear, player.pos, camera.position);
     buildings.setNight(env.night);
     // stream building detail around you (more per frame when you're moving fast), cull far trees and lamps
     const focus = driving ? driving.pos : player.pos;
     buildings.update(focus.x, focus.z, driving && Math.abs(driving.speed) > 15 ? 2 : 1);
-    cullByDistance(trees, focus.x, focus.z, 650, 180);
+    trees.update(focus.x, focus.z);
+    cullByDistance(trees.far, focus.x, focus.z, 650, 180);
     cullByDistance(furniture.group, focus.x, focus.z, 1200, 200);
     // building stand-ins this far out are lost in the haze
     cullByDistance(buildings.group, focus.x, focus.z, 4500);
@@ -571,5 +595,6 @@ async function main() {
 
 main().catch((e) => {
   console.error(e);
+  $('loading').classList.add('failed');
   setLoading(`Something went wrong: ${e instanceof Error ? e.message : e}`);
 });

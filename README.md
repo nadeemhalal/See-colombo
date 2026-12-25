@@ -18,6 +18,9 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Sri Lankan street look: faded pastel and colonial plaster walls with weather stains, clay tile hip roofs on houses and low buildings, roof parapets, floor ledges, blue and black rooftop water tanks, green shutters on colonial buildings, painted shop signboards and window grilles
 - Ground detail: patched asphalt, concrete pavement slabs, raised kerbs, white edge lines on main roads, sunburnt grass and red laterite soil
 - Lighting: about 4,500 orange sodium street lamps along the roads, lighting the road, pavement, walls, cars and people beneath them through a city-wide light map (light in the world, not glare on the screen); tuk-tuk headlight and glowing head and tail lights on traffic at night; a starry night sky with city glow; a lifted dusk so the street stays readable; soft bloom and a warm colour grade
+- Modelled trees and tuk-tuks: leafy shade trees, coconut palms and a Bajaj-style tuk-tuk made in Blender. The trees near you are detailed and dissolve into a light version further off; soft contact shadows ground every vehicle and person, day and night
+- Photo textures with bumps on roads, pavements, lawns, bare ground, plaster walls and clay roofs, tinted by each surface's own colour
+- Loading screen with five illustrated Colombo posters (Lotus Tower, kiribath, metro bus in Fort, Red Mosque, cricket at Galle Face) that drift while the city loads
 - Rotating minimap with street names, full-screen map with click-to-fast-travel
 - Drive anything: tuk-tuks are parked beside the spawn point and near most landmarks, and you can take any vehicle in traffic (saloon, hatchback, SUV, van, bus, metro bus, motorbike, bicycle, e-scooter). The driver climbs out and runs off; vehicles you leave stay where you left them. Each type has its own speed, acceleration, braking, turning circle and weight: a car does about 110 km/h, a bus is slow to start and wide in the turns, two-wheelers lean into corners, the bicycle has no engine noise, and you stand on the e-scooter. Taking vehicles is off near places of worship
 - Traffic on the real road network: tuk-tuks, saloons, Wagon R-style hatchbacks, SUVs, vans, red route buses and white-and-red metro buses (main roads only), motorbikes, bicycles and electric scooters, with riders on the two-wheelers. Vehicles are shaped from side profiles with rounded edges, wheel arches, separate windows, rims, bumpers, mirrors and number plates. Drives on the left, follows one-way streets, keeps a gap to the vehicle ahead, slows at junctions, stops at red traffic lights and honks if you block it. Buses pull in at bus stops
@@ -68,6 +71,36 @@ npm run model -- --anims "<path>\AnimationLibrary_Godot_Standard.glb" --body "<p
 
 The script keeps only the needed clips, maps the animation bones (Rigify `DEF-` names) onto the body's Unreal-style names (`pelvis`, `upperarm_l`, ...), merges the hair onto the body's skeleton, and shrinks textures to 1K WebP. To use your own character, rig it to either bone naming scheme and pass it as `--body`. Clip names the game looks for are listed in [src/player/riggedCharacter.ts](src/player/riggedCharacter.ts). Credits are in [public/models/CREDITS.txt](public/models/CREDITS.txt).
 
+### Trees and tuk-tuk
+
+`trees.glb`, `foliage.webp`, `tuktuk.glb` and `tuktuk-traffic.glb` in `public/models` (about 0.8 MB together) are committed, so you only need Blender 5 to change them. They are original work, made entirely by the scripts in [scripts/blender](scripts/blender):
+
+```powershell
+npm run scenery
+```
+
+Add `atlas` (leaf and bark texture), `trees` or `tuktuk` after `--` to rebuild one part. Set the `BLENDER` environment variable if Blender isn't in its usual place. Vehicle colours and finishes are set by material name in `FINISH` in [src/traffic/models.ts](src/traffic/models.ts).
+
+### Surface textures
+
+The 12 images in `public/textures` for roads, ground, walls and roofs (about 1.7 MB) are committed. They come from six CC0 textures by [Poly Haven](https://polyhaven.com), listed in [public/textures/CREDITS.txt](public/textures/CREDITS.txt). To rebuild them, or after changing the list in [scripts/build-textures.ts](scripts/build-textures.ts):
+
+```powershell
+npm run textures
+```
+
+How many metres each one covers is set by `TILE` in [src/world/surfaceTextures.ts](src/world/surfaceTextures.ts).
+
+### Loading-screen posters
+
+The artwork in `public/loading` is original: scenes modelled in [scripts/blender/posters.py](scripts/blender/posters.py) from the game's own models, then inked by [scripts/build-posters.ts](scripts/build-posters.ts). It is committed; to rebuild it (needs Blender 5, takes a few minutes):
+
+```powershell
+npm run posters
+```
+
+Add names (`npm run posters -- lotus metro`) to redo only some. The captions are in the small script in [index.html](index.html); the pictures show no real people.
+
 ## Controls
 
 | Key | Action |
@@ -104,6 +137,9 @@ scripts/            map data pipeline (Node, run with tsx)
   fetch-osm.ts      Overpass download
   build-city.ts     OSM -> city.json, filler buildings, trees, landmarks
   build-player.ts   rigged body + hair + animation clips -> public/models/player.glb
+  build-scenery.ts  Blender scripts in scripts/blender -> trees and tuk-tuk in public/models
+  build-textures.ts Poly Haven photo textures -> public/textures
+  build-posters.ts  loading-screen posters -> public/loading (needs Blender)
 src/
   types.ts          city.json format (shared by scripts and game)
   main.ts           game setup and main loop
@@ -144,6 +180,7 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 - On integrated graphics (e.g. Intel Iris Xe) the game starts on Low quality: 1x resolution, FXAA instead of multisampling, smaller shadow map. Distant people, trees and street furniture are drawn simpler and without shadows, which keeps a typical frame around 300 draw calls and 2.2M triangles. Expect 30 to 60 fps there; press G for High on a stronger GPU.
 - The map file (public/data/city.json, 9 MB, about 3 MB compressed) is loaded in one go at start; it is not streamed yet.
 - Lamp light is painted at about 2.5 m per pixel, so pools are soft rather than sharp-edged.
+- Only the tuk-tuk and trees are Blender models so far; the other vehicles are simple shapes built in code. Windows, frames and shop signs are painted onto flat walls, and distant building stand-ins have no photo textures.
 - Buildings are still built from OSM footprints, so a whole block mapped as one footprint is split into shop plots only along its street side. Awnings, verandah columns and balconies are visual only (you walk through the posts). Building shapes come from OSM alone; better footprints and heights (Overture, Google Open Buildings) would need a data download.
 - Dewatagaha Mosque and Kayman's Gate are not mapped in OSM by name, so their landmark points are placed by hand and are approximate. Port City is mostly unbuilt in OSM.
 - Independence Memorial Hall and the other new landmarks are OSM footprints with the usual procedural styling, not hand-made models.

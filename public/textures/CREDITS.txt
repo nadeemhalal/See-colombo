@@ -1,0 +1,11 @@
+Surface textures from Poly Haven - https://polyhaven.com
+License: CC0 1.0 Universal (public domain). No attribution required; credited with thanks.
+
+asphalt   asphalt_04            Jenelle van Heerden, Sergej Majboroda
+pavement  concrete_pavement_02  Charlotte Baglioni
+grass     leafy_grass           Charlotte Baglioni
+sand      coast_sand_01         Rob Tuytel
+plaster   white_plaster_02      Rob Tuytel
+tiles     clay_roof_tiles_02    Amal Kumar
+
+<name>.webp is the colour, <name>-n.webp the bumps. Built with: npm run textures

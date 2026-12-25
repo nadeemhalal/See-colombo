@@ -9,9 +9,56 @@
     <canvas id="game"></canvas>
 
     <div id="loading">
-      <div class="title">See Colombo</div>
-      <div id="loading-msg">Loading…</div>
+      <div id="scenes"></div>
+      <div class="logo" aria-label="See Colombo"><span>See</span><b>Colombo</b></div>
+      <div class="foot">
+        <div class="bar"><i id="loading-bar"></i></div>
+        <div id="loading-msg" role="status">Loading…</div>
+        <div class="keys"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Enter</b> get in / out</span><span><b>M</b> map</span><span><b>H</b> all controls</span><span><b>Esc</b> pause</span></div>
+      </div>
     </div>
+    <!-- runs before the game's own code has downloaded, so the artwork is up straight away -->
+    <script>
+      (function () {
+        // [file, place, about it, lines about well-known Sri Lankans (one is picked)]
+        var scenes = [
+          ['lotus', 'Lotus Tower', 'It rises about 350 metres above Beira Lake.',
+            ['Geoffrey Bawa, Sri Lanka’s best-known architect, designed the Seema Malaka temple on this lake.']],
+          ['kiribath', 'Kiribath', 'Rice cooked in coconut milk, with lunu miris. The first meal of the New Year.',
+            ['Lester James Peries took Sinhala cinema out of the studio with Rekava in 1956.', 'Susanthika Jayasinghe won an Olympic 200 metres medal at Sydney 2000.']],
+          ['metro', 'Fort', 'The clock tower on Chatham Street was once the city’s lighthouse too.',
+            ['Arthur C. Clarke, who wrote 2001: A Space Odyssey, made Colombo his home for decades.']],
+          ['pettah', 'Pettah', 'Jami Ul-Alfar, the Red Mosque, has stood here since 1909.',
+            ['Lester James Peries took Sinhala cinema out of the studio with Rekava in 1956.', 'Susanthika Jayasinghe won an Olympic 200 metres medal at Sydney 2000.']],
+          ['galleface', 'Galle Face', 'Kites and cricket on the Green, beside the Old Parliament.',
+            ['Arjuna Ranatunga captained Sri Lanka to the 1996 Cricket World Cup.', 'Muttiah Muralitharan took 800 Test wickets, more than anyone else.', 'In 1960 Sirimavo Bandaranaike became the world’s first woman prime minister.']],
+        ];
+        for (var i = scenes.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = scenes[i]; scenes[i] = scenes[j]; scenes[j] = t; }
+        var said = {};
+        scenes.forEach(function (s, n) {
+          var d = document.createElement('div');
+          d.className = 'scene ' + s[0];
+          d.style.setProperty('--n', n);
+          ['bg', 'fg'].forEach(function (part) {
+            var im = new Image();
+            im.className = part;
+            im.alt = '';
+            im.fetchPriority = n ? 'low' : 'high';
+            im.onerror = function () { im.remove(); };
+            im.src = '%BASE_URL%loading/' + s[0] + '-' + part + '.webp';
+            d.appendChild(im);
+          });
+          var lines = s[3].filter(function (l) { return !said[l]; });
+          var line = lines[Math.floor(Math.random() * lines.length)] || '';
+          said[line] = 1;
+          var c = document.createElement('div');
+          c.className = 'caption';
+          [['h2', s[1]], ['p', s[2]], ['p', line]].forEach(function (x) { var e = document.createElement(x[0]); e.textContent = x[1]; c.appendChild(e); });
+          d.appendChild(c);
+          document.getElementById('scenes').appendChild(d);
+        });
+      })();
+    </script>
 
     <div id="start">
       <div class="panel">

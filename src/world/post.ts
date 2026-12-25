@@ -48,7 +48,9 @@ export class Post {
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples = 4) {
     const size = renderer.getSize(new THREE.Vector2());
     this.w = size.x || 1; this.h = size.y || 1;
-    const rt = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, samples });
+    // reversed depth needs a floating-point depth buffer for its precision
+    const depthTexture = renderer.capabilities.reversedDepthBuffer ? new THREE.DepthTexture(this.w, this.h, THREE.FloatType) : null;
+    const rt = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, samples, depthTexture });
     this.composer = new EffectComposer(renderer, rt);
     this.composer.setPixelRatio(renderer.getPixelRatio());
     this.composer.addPass(new RenderPass(scene, camera));
@@ -94,7 +96,7 @@ export class Post {
     this.bloom.threshold = 3.4 - 0.9 * night;
     this.bloom.radius = 0.3;
     const u = this.grade.uniforms;
-    u.uSat.value = 1.14 + 0.08 * night;
+    u.uSat.value = 1.06 + 0.12 * night;
     (u.uWarm.value as THREE.Vector3).set(1.05, 1.0, 0.92).lerp(new THREE.Vector3(1.08, 0.98, 0.9), night);
     (u.uShadowTint.value as THREE.Vector3).set(1.0, 1.0, 1.02).lerp(new THREE.Vector3(0.9, 0.98, 1.12), night);
     u.uVignette.value = 0.26 + 0.04 * night;

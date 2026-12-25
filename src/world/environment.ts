@@ -108,6 +108,10 @@ export class Environment {
         float skyL = dot(texColor, vec3(0.2126, 0.7152, 0.0722));
         texColor = max(mix(vec3(skyL), texColor, uSkySat), 0.0);
         gl_FragColor = vec4( texColor, 1.0 );`);
+    // the sky pins itself to the far plane, which is 0 rather than w with reversed depth; drawn after
+    // everything solid, so only the pixels where it shows are computed
+    if (renderer.capabilities.reversedDepthBuffer) sm.vertexShader = sm.vertexShader.replace('gl_Position.z = gl_Position.w;', 'gl_Position.z = 0.0;');
+    this.sky.renderOrder = 1;
     this.skyForEnv.scale.setScalar(1000);
     this.skyScene.add(this.skyForEnv);
     scene.add(this.sky, this.nightSky);
@@ -142,7 +146,7 @@ export class Environment {
     if (el <= -0.05) this.sunColor.setRGB(0.58, 0.68, 1.0);
     this.sun.color.copy(this.sunColor);
     // moonlight is bright enough to read the street by
-    this.sun.intensity = el > -0.05 ? 2.55 * day : 0.8;
+    this.sun.intensity = el > -0.05 ? 3.9 * day : 0.8;
 
     // centre the shadow box a little ahead of the camera, so more of what you see is covered
     const sc = this.sun.shadow.camera;
@@ -172,14 +176,16 @@ export class Environment {
     // at night: blue-violet sky light from above, warm street-lamp bounce from below
     // twilight: the sun is down but the lamps and night sky light are not yet up, so lift the fill
     const twilight = 4 * day * this.night;
-    this.hemi.intensity = 0.16 + 0.16 * day + 0.64 * this.night + 0.5 * twilight;
+    // a low sun leaves whole streets in shade, lit only by the sky: lift the fill then too
+    const golden = low * day;
+    this.hemi.intensity = 0.42 + 0.1 * day + 0.5 * this.night + 0.7 * twilight + 0.75 * golden;
     this.hemi.color.setRGB(0.78, 0.86, 0.95).lerp(new THREE.Color(0.38, 0.45, 0.78), this.night);
     this.hemi.groundColor.setRGB(0.42, 0.37, 0.29).lerp(new THREE.Color(0.4, 0.27, 0.18), this.night);
 
     this.horizon.setRGB(0.74, 0.81, 0.86).lerp(new THREE.Color(0.98, 0.66, 0.46), low * day * 0.85).lerp(new THREE.Color(0.17, 0.14, 0.22), this.night);
     this.fog.color.copy(this.horizon);
     this.fog.density = 0.00028 + 0.00012 * this.night;
-    this.renderer.toneMappingExposure = 0.58 + 0.06 * day + 0.42 * this.night + 0.2 * twilight;
+    this.renderer.toneMappingExposure = 0.57 + 0.33 * this.night + 0.3 * twilight + 0.3 * golden;
     (this.nightSky.material as THREE.ShaderMaterial).uniforms.uNight.value = THREE.MathUtils.smoothstep(this.night, 0.15, 0.85);
     if (camPos) this.nightSky.position.copy(camPos);
 
@@ -188,7 +194,8 @@ export class Environment {
       this.envRT?.dispose();
       this.envRT = this.pmrem.fromScene(this.skyScene);
       this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = 0.08 + 0.06 * day + 0.1 * this.night;
     }
+    // sky light and reflections; the sky itself dims as the sun sinks, so its share goes up
+    this.scene.environmentIntensity = 0.11 + 0.3 * golden + 0.12 * this.night;
   }
 }

@@ -3,6 +3,7 @@ import { addLampLight } from './lamplight';
 import type { CityData } from '../types';
 import { MeshBuilder, ribbon, dashes, flatPolygon } from './geom';
 import type { LandMask } from './landmask';
+import { SURFACE_GLSL, TILE, useTextures, type SurfaceTexture } from './surfaceTextures';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
 
 /** Land plane cut out by the land mask (sea and lakes show the water plane underneath). */
@@ -37,20 +38,26 @@ export function buildGround(city: CityData, mask: LandMask): THREE.Mesh {
   return mesh;
 }
 
-// World-space surface detail in the shader, so large flat areas don't look like flat plastic.
+// Photo textures laid out in world space, plus broad stains and patches in the shader.
 type Surface = 'asphalt' | 'pavement' | 'grass' | 'dirt' | 'footway';
 export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMaterialParameters) {
   const m = new THREE.MeshStandardMaterial(params);
   const KIND = { asphalt: 0, pavement: 1, grass: 2, dirt: 3, footway: 4 }[kind];
+  const main: SurfaceTexture = kind === 'asphalt' ? 'asphalt' : kind === 'pavement' ? 'pavement' : kind === 'grass' ? 'grass' : 'sand';
+  const lay = (t: SurfaceTexture, chroma: number) => `surf(tex_${t}, nor_${t}, vRel.xz * vec2(1.0, -1.0), cameraPosition.xz * vec2(1.0, -1.0), gdx, gdy, ${TILE[t].toFixed(1)}, ${chroma.toFixed(2)});`;
   m.onBeforeCompile = (sh) => {
+    const samplers = useTextures(sh.uniforms, kind === 'grass' ? ['grass', 'sand'] : [main]);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWorldP;`)
+        varying vec3 vWorldP; varying vec3 vRel;`)
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-        vWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+        vWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vRel = vWorldP - cameraPosition;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWorldP;
+        varying vec3 vWorldP; varying vec3 vRel;
+        ${samplers}
+        ${SURFACE_GLSL}
         float sh21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float sn(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -63,33 +70,35 @@ export function surfaceMaterial(kind: Surface, params: THREE.MeshStandardMateria
           vec2 w = vWorldP.xz;
           float big = fbm(w * 0.045);
           float mid = fbm(w * 0.35);
-          float fine = sn(w * 7.0);
+          vec2 gdx = dFdx(vRel.xz) * vec2(1.0, -1.0), gdy = dFdy(vRel.xz) * vec2(1.0, -1.0);
+          ${kind === 'grass' ? `// this one mesh holds lawns, sand and paved squares: only the green ones are grass
+          if (diffuseColor.g > diffuseColor.r * 1.05) { ${lay('grass', 0.55)} } else { ${lay('sand', 0.6)} }` : lay(main, 0.7)}
+          diffuseColor.rgb *= sCol;
           ${KIND === 0 ? `
           // asphalt: patched and faded, with darker oil and tar seams
-          diffuseColor.rgb *= 0.82 + 0.3 * big + 0.08 * fine;
+          diffuseColor.rgb *= 0.82 + 0.3 * big;
           float patchy = smoothstep(0.62, 0.66, sn(w * 0.09 + 4.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72, patchy * 0.6);
           float seam = 1.0 - smoothstep(0.0, 0.04, abs(sn(w * 0.05) - 0.5));
           diffuseColor.rgb *= 1.0 - 0.18 * seam;` : ''}
           ${KIND === 1 ? `
-          // pavement: concrete slabs with grimy joints
-          vec2 slab = fract(w / 0.9);
-          float joint = 1.0 - step(0.04, slab.x) * step(0.04, slab.y);
-          diffuseColor.rgb *= (0.88 + 0.18 * big + 0.06 * fine) * (1.0 - 0.25 * joint);
-          diffuseColor.rgb *= 0.92 + 0.12 * sh21(floor(w / 0.9));` : ''}
+          // pavement: grimy in places
+          diffuseColor.rgb *= 0.84 + 0.22 * big;` : ''}
           ${KIND === 2 ? `
           // grass: patchy greens with dry, sunburnt areas
           vec3 dry = vec3(0.62, 0.58, 0.36) * dot(diffuseColor.rgb, vec3(0.6));
           float isGreen = step(diffuseColor.r * 1.05, diffuseColor.g);
           diffuseColor.rgb = mix(diffuseColor.rgb, dry * 1.4, smoothstep(0.55, 0.85, big) * 0.6 * isGreen);
-          diffuseColor.rgb *= 0.78 + 0.3 * mid + 0.12 * fine;` : ''}
+          diffuseColor.rgb *= 0.84 + 0.3 * mid;` : ''}
           ${KIND === 3 ? `
           // bare ground: reddish laterite soil and dust
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.42, 0.3), smoothstep(0.5, 0.8, big) * 0.35);
-          diffuseColor.rgb *= 0.82 + 0.25 * mid + 0.1 * fine;` : ''}
+          diffuseColor.rgb *= 0.86 + 0.25 * mid;` : ''}
           ${KIND === 4 ? `
-          diffuseColor.rgb *= 0.85 + 0.2 * mid + 0.1 * fine;` : ''}
-        }`);
+          diffuseColor.rgb *= 0.9 + 0.2 * mid;` : ''}
+        }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize((viewMatrix * vec4(sNor.x, sNor.z, -sNor.y, 0.0)).xyz);`);
   };
   m.customProgramCacheKey = () => `surface-${kind}`;
   return m;
@@ -110,7 +119,16 @@ export function buildSurfaces(city: CityData): THREE.Group {
   for (const a of city.areas) {
     const kind = AREA_KINDS[a.k];
     col.setHex(AREA_COLORS[kind] ?? 0x888888);
-    flatPolygon(areaMb, a.p, a.holes, kind === 'paved' ? 0.03 : 0.02, col);
+    // areas overlap (a lawn inside a park): smaller ones lie a hair above bigger ones, as two surfaces
+    // at the same height flicker in stripes
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < a.p.length; i += 2) {
+      minX = Math.min(minX, a.p[i]); maxX = Math.max(maxX, a.p[i]);
+      minZ = Math.min(minZ, a.p[i + 1]); maxZ = Math.max(maxZ, a.p[i + 1]);
+    }
+    const size = Math.log2(Math.max(1, (maxX - minX) * (maxZ - minZ))); // about 5 (a verge) to 22 (a big park)
+    const y = 0.012 + 0.018 * (1 - THREE.MathUtils.clamp((size - 4) / 19, 0, 1));
+    flatPolygon(areaMb, a.p, a.holes, kind === 'paved' ? y + 0.006 : y, col);
   }
 
   const pave = new MeshBuilder();
@@ -160,7 +178,7 @@ export function buildSurfaces(city: CityData): THREE.Group {
   add(areaMb, surfaceMaterial('grass', { vertexColors: true, roughness: 1 }), 'areas');
   add(pave, surfaceMaterial('pavement', { color: 0xa7a194, roughness: 0.95 }), 'pavements');
   add(foot, surfaceMaterial('footway', { color: 0xb3a88f, roughness: 1 }), 'footways');
-  add(asphalt, surfaceMaterial('asphalt', { color: 0x3d3d40, roughness: 0.88 }), 'roads');
+  add(asphalt, surfaceMaterial('asphalt', { color: 0x545250, roughness: 0.88 }), 'roads');
   add(kerbs, new THREE.MeshStandardMaterial({ color: 0xc9c5bb, roughness: 0.9 }), 'kerbs');
   add(marks, new THREE.MeshStandardMaterial({ color: 0xe6e4da, roughness: 0.7 }), 'markings');
   add(ballast, new THREE.MeshStandardMaterial({ color: 0x6d655b, roughness: 1 }), 'ballast');
