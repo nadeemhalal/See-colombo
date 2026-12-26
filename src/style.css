@@ -24,9 +24,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 @keyframes scene { 0% { opacity: 0; } 2% { opacity: 1; } 20% { opacity: 1; } 22% { opacity: 0; } 100% { opacity: 0; } }
 @keyframes drift-bg { 0% { transform: scale(1.06) translateX(calc(var(--way, 1) * 1.2%)); } 22%, 100% { transform: scale(1.1) translateX(calc(var(--way, 1) * -1.2%)); } }
 @keyframes drift-fg { 0% { transform: scale(1.06) translateX(calc(var(--way, 1) * -2.4%)); } 22%, 100% { transform: scale(1.16) translateX(calc(var(--way, 1) * 2.4%)); } }
-#loading .logo { position: absolute; left: 40px; top: 30px; transform: rotate(-4deg); font-family: var(--poster); text-transform: uppercase; line-height: 0.86; color: #fff; paint-order: stroke fill; -webkit-text-stroke: 10px #160e1e; }
-#loading .logo span { display: block; font-size: clamp(28px, 4.3vw, 69px); margin: 6px 0 0 4px; }
-#loading .logo b { display: block; font-weight: 400; font-size: clamp(46px, 7vw, 112px); color: #ffc23d; }
+#loading .logo { position: absolute; left: 36px; top: 26px; width: clamp(200px, 27vw, 460px); height: auto; }
+#start .logo { display: block; width: min(280px, 60%); height: auto; margin: 0 auto 12px; }
 #loading .caption { position: absolute; z-index: 1; right: 40px; bottom: 92px; width: min(480px, calc(100% - 80px)); text-align: right; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
 #loading .pettah .caption { right: 27%; }
 #loading .caption h2 { margin: 0 0 6px; font: 400 clamp(30px, 3.6vw, 54px)/1 var(--poster); text-transform: uppercase; letter-spacing: 0.01em; }
@@ -50,7 +49,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 @media (max-aspect-ratio: 11/10), (max-width: 700px) {
   #loading .scene img { height: calc(100% - 210px); }
   #loading .scene::after { background: linear-gradient(transparent calc(100% - 330px), #160e1e calc(100% - 212px)); }
-  #loading .logo { left: 20px; top: 20px; -webkit-text-stroke-width: 7px; }
+  #loading .logo { left: 16px; top: calc(16px + env(safe-area-inset-top, 0px)); }
   #loading .caption, #loading .pettah .caption { left: 20px; right: 20px; width: auto; bottom: 122px; text-align: left; }
   #loading .foot { left: 20px; right: 20px; bottom: 22px; }
   #loading.ready .foot { grid-template-columns: 1fr; }
@@ -224,6 +223,7 @@ body.touch #map-close { display: block; position: absolute; right: calc(12px + v
 }
 @media (max-height: 460px) {
   #loading .caption p + p { display: none; }
+  #start .logo { width: 170px; }
 }
 @media (orientation: landscape) {
   body.touch #card { left: calc(12px + var(--l)); top: calc(124px + var(--t)); width: 270px; padding: 8px 12px; transform: translateY(12px); }
@@ -241,3 +241,5 @@ body.touch:has(#lift.show) #job { visibility: hidden; }
 }
 /* no room beside the street name on an upright phone */
 @media (orientation: portrait) and (max-width: 520px) { body.touch #found { display: none; } }
+/* the list of keys needs the room (phones show a short text instead) */
+@media (max-height: 720px) { body:not(.touch) #start .logo { display: none; } }
