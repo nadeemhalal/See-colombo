@@ -85,14 +85,14 @@ function petal(mb: MeshBuilder, turn: number, y0: number, y1: number, lift: numb
 }
 
 /** painted surfaces, petals and lamps in one material: aGlow and aFan say what each part does at night */
-function towerMaterial(u: { uNight: { value: number }; uLed: { value: THREE.Color } }) {
+function towerMaterial(u: { uNight: { value: number }; uLed: { value: THREE.Color }; uWall: { value: THREE.Color } }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aGlow; attribute vec3 aFan; varying vec3 vGlow; varying vec3 vFan;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow; vFan = aFan;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vGlow; varying vec3 vFan; uniform float uNight; uniform vec3 uLed;
+      varying vec3 vGlow; varying vec3 vFan; uniform float uNight; uniform vec3 uLed, uWall;
       float runs(float x, float h) { x += h; float n = floor(x); return n * 2.0 * h + min(x - n, 2.0 * h); }
       float lines(float x, float h, float w) { return clamp((runs(x + w * 0.5, h) - runs(x - w * 0.5, h)) / w, 0.0, 1.0); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -108,7 +108,7 @@ function towerMaterial(u: { uNight: { value: number }; uLed: { value: THREE.Colo
         float led = vFan.z * max(rib * smoothstep(0.0, 0.12, vFan.y), tip);
         // floodlit walls keep their roundness: brightest where they face you, and paler than the LEDs
         float facing = 0.35 + 0.65 * abs(dot(normalize(vNormal), normalize(vViewPosition)));
-        vec3 flood = mix(uLed, vec3(dot(uLed, vec3(0.3, 0.5, 0.2))), 0.35);
+        vec3 flood = mix(uWall, vec3(dot(uWall, vec3(0.3, 0.5, 0.2))), 0.35);
         totalEmissiveRadiance += (flood * vGlow.x * facing + uLed * led * 0.95 + vec3(1.0, 0.4, 0.03) * vGlow.y + vec3(1.0, 0.95, 0.86) * vGlow.z) * uNight;`);
   };
   m.customProgramCacheKey = () => 'lotus-tower';
@@ -120,7 +120,7 @@ export function buildLandmarks(city: CityData, collision: Collision) {
   const group = new THREE.Group();
   group.name = 'landmarks';
   const lotus = city.landmarks.find((l) => l.id === 'lotus');
-  const uNight = { value: 0 }, uLed = { value: new THREE.Color(0.05, 1, 0.16) };
+  const uNight = { value: 0 }, uLed = { value: new THREE.Color(0.05, 1, 0.16) }, uWall = { value: new THREE.Color(0.05, 1, 0.16) };
   if (!lotus) return { group, update(_time: number, _night: number, _eye?: THREE.Vector3) {} };
 
   const X = lotus.x, Z = lotus.z;
@@ -216,7 +216,7 @@ export function buildLandmarks(city: CityData, collision: Collision) {
   turned(mb, [[2.9, 267], [2.6, 293], [2, 293.6], [1.7, 316], [1.2, 316.5], [1, 335], [0.55, 335.5], [0.3, TIP - 0.4], [0, TIP]], 16, plain(MAST), gold);
   for (const [y, r] of [[293, 3.1], [316, 2.1], [335, 1.4]]) turned(mb, [[r * 0.6, y - 0.6], [r, y - 0.5], [r, y + 0.4], [r * 0.6, y + 0.6]], 16, plain(MAST), () => [0, 1.6, 0]);
 
-  const paint = towerMaterial({ uNight, uLed });
+  const paint = towerMaterial({ uNight, uLed, uWall });
   const body = new THREE.Mesh(mb.build(), paint), petals = new THREE.Mesh(shell.build(), paint);
   const glassMat = facade(uNight, 'lotus', 0.55, `
     float frameX = lines(p.x, 1.55, 0.05, w.x), bay = lines(p.x, 9.3, 0.16, w.x), bar = lines(p.y - 0.5, 3.2, 0.06, w.y);
@@ -239,20 +239,27 @@ export function buildLandmarks(city: CityData, collision: Collision) {
   };
   collision.addPolygon(circle(37.4), undefined, DECK);
   collision.addPolygon(circle(17.6), undefined, 18.7);
-  collision.addPolygon(circle(12), undefined, TIP);
+  // shaft, bud and mast in slices, each as wide as what you see
+  for (let y = 0; y < 200; y += 10) collision.addPolygon(circle(8.5 + 4.1 * Math.pow(1 - THREE.MathUtils.clamp((y - DECK) / 185, 0, 1), 2.1)), undefined, y + 10, y);
+  for (let y = 200; y < 254; y += 3) collision.addPolygon(circle(budR(y + 1.5) + (y > 210 ? 1 : 0)), undefined, y + 3, y);
+  for (const [r, a, b] of [[9.2, 254, 262], [7.2, 262, 268], [2.8, 268, 293], [1.9, 293, 316], [1.2, 316, 335], [0.5, 335, TIP]]) collision.addPolygon(circle(r), undefined, b, a);
   const lx = Math.cos(lift), lz = Math.sin(lift);
   const corner = (r: number, s: number) => [X + lx * r - lz * s, Z + lz * r + lx * s];
   collision.addPolygon([...corner(35.6, -3.5), ...corner(41.6, -3.5), ...corner(41.6, 3.5), ...corner(35.6, 3.5)], undefined, 19);
 
-  // mostly green, as it usually is, with a turn in pink and blue every few minutes
-  const SHOW = [new THREE.Color(0.05, 1, 0.16), new THREE.Color(1, 0.12, 0.62), new THREE.Color(0.12, 0.35, 1)];
+  // the light show: always changing, 6 s on each colour and 3 s fading to the next; the shaft is one colour behind the petals
+  const SHOW = [[0.05, 1, 0.16], [0.05, 0.85, 0.9], [0.12, 0.35, 1], [0.6, 0.15, 1], [1, 0.12, 0.62], [1, 0.1, 0.08], [1, 0.55, 0.05]].map(([r, g, b]) => new THREE.Color(r, g, b));
+  const shade = (out: THREE.Color, s: number) => {
+    const k = Math.floor(s / 9) % SHOW.length;
+    out.copy(SHOW[k]).lerp(SHOW[(k + 1) % SHOW.length], THREE.MathUtils.smoothstep(s % 9, 6, 9));
+  };
   return {
     group,
     update(time: number, night: number, eye?: THREE.Vector3) {
       petals.visible = !eye || eye.y < 200 || eye.y > 254 || Math.hypot(eye.x - X, eye.z - Z) > 17.4;
       uNight.value = night;
-      const s = time % 210, ease = (a: number) => THREE.MathUtils.smoothstep(s, a, a + 4);
-      uLed.value.copy(SHOW[0]).lerp(SHOW[1], ease(165)).lerp(SHOW[2], ease(185)).lerp(SHOW[0], ease(205));
+      shade(uLed.value, time + 9);
+      shade(uWall.value, time);
     },
   };
 }

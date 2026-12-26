@@ -272,7 +272,7 @@ function itc(k: Kit) {
   k.ceilingLights(-70, -23, LD - 0.6, LD + 0.6, Y + 4.7, Y, 5, 0.8, hex(0xffe6bd));
   k.floor(-71, -17, A, B, Y, hex(0xc9b28e), { tile: 0.6, thick: 0.2 });
   k.box(-22.3, -17, Y + 2.02, Y + 2.8, A, B, st.wall); for (const d of [A, B - 0.12]) k.box(-22.3, -17, Y, Y + 2.1, d, d + 0.12, st.wall);
-  k.sub(-22.35, LD, 3).mask(-5.6, 5.6, Y - 0.05, Y + 5.4, 0);
+  k.sub(-22.35, LD, 3).mask(-5.6, 5.6, Y - 0.05, Y + 5.4, 0, 0.6);
   for (const [d, r] of [[A, 2], [B, 0]] as const) {
     const s = k.sub(-46.6, d, r);
     s.pane(-24.3, 24.3, Y, Y + 3.6, 0, 0); s.col(-24.3, 24.3, Y - 0.2, Y + 5, -0.05, 0.4); s.deco(-24.3, 24.3, Y + 1, Y + 1.07, -0.2, -0.12, PALETTE.METAL);

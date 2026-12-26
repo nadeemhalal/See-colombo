@@ -6,6 +6,14 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
+// One broken pixel (a division by zero where two surfaces meet, or a glint too bright to store) would be
+// smeared over the whole screen by the bloom and show as a black or white frame, so it is taken out first.
+const SANE = /* glsl */ `
+    vec4 sane(vec4 c, float most) {
+      if (isnan(c.r) || isnan(c.g) || isnan(c.b) || isinf(c.r) || isinf(c.g) || isinf(c.b)) return vec4(0.0, 0.0, 0.0, 1.0);
+      return vec4(clamp(c.rgb, 0.0, most), 1.0);
+    }`;
+
 // Colour grade in linear HDR, before tone mapping: a little more saturation, warm tropical
 // highlights by day, cooler shadows at night, and a soft vignette.
 const GradeShader = {
@@ -24,8 +32,9 @@ const GradeShader = {
     uniform float uSat, uVignette;
     uniform vec3 uWarm, uShadowTint;
     varying vec2 vUv;
+    ${SANE}
     void main() {
-      vec4 c = texture2D(tDiffuse, vUv);
+      vec4 c = sane(texture2D(tDiffuse, vUv), 1000.0);
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       vec3 col = mix(vec3(l), c.rgb, uSat);
       // split tone: tint the darks, warm the lights
@@ -55,6 +64,9 @@ export class Post {
     this.composer.setPixelRatio(renderer.getPixelRatio());
     this.composer.addPass(new RenderPass(scene, camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(this.w / 2, this.h / 2), 0.2, 0.55, 2.5);
+    const pick = this.bloom.materialHighPassFilter, read = 'vec4 texel = texture2D( tDiffuse, vUv );';
+    if (!pick.fragmentShader.includes(read)) console.warn('bloom shader changed: broken pixels are not filtered');
+    pick.fragmentShader = pick.fragmentShader.replace('void main()', `${SANE}\nvoid main()`).replace(read, 'vec4 texel = sane( texture2D( tDiffuse, vUv ), 40.0 );');
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);

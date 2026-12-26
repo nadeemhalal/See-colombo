@@ -114,7 +114,11 @@ function altair(uNight: Night, collision: Collision): Tower | null {
   collision.addPolygon(plot, undefined, POD);
   collision.addPolygon(rectOf(F, U0, U1, D0, D1, X, Z), undefined, HIGH);
   collision.addPolygon(rectOf(F, 86, 97, -44.6, -39.4, X, Z), undefined, 239);
-  collision.addPolygon(rectOf(F, 4, 40, D0, D1, X, Z), undefined, TOP);
+  // the leaning tower floor by floor, so that the air under and above the lean is free
+  for (let i = 0; i + 1 < levels.length; i++) for (let k = 0; k < 2; k++) {
+    const a = levels[i] + ((levels[i + 1] - levels[i]) * k) / 2, b = levels[i] + ((levels[i + 1] - levels[i]) * (k + 1)) / 2;
+    collision.addPolygon(rectOf(F, west(levels[i]), east((a + b) / 2), D0, D1, X, Z), undefined, b, a);
+  }
 
   const stone = 'vec3(0.66, 0.62, 0.54)', pane = 'mix(vec3(0.07, 0.10, 0.13), vec3(0.20, 0.23, 0.24), mix(th(room + 3.0), 0.4, far))';
   // after dark the pale concrete is lit from below
@@ -229,7 +233,13 @@ function cinnamonLife(uNight: Night, collision: Collision): Tower | null {
   }
   collision.addPolygon(plot, undefined, POD);
   // the slab's roof in steps, as its outline goes
-  for (const [a, b, h] of [[0, 10, 89], [10, 20, 111], [20, 36, 126], [36, 60, 134], [60, 77, 140], [77, 92, 130], [92, 118, 120], [118, 133, 105], [133, 140, 83]]) collision.addPolygon(rectOf(F, H0 + a, H0 + b, DB, DF, X, Z), undefined, h);
+  const skyline = HOTEL.slice(1, HOTEL.findIndex(([, y]) => y === 66) + 1);
+  for (let i = 0; i + 1 < skyline.length; i++) {
+    const [u0, y0] = skyline[i], [u1, y1] = skyline[i + 1], n = Math.ceil((u1 - u0) / 2);
+    for (let k = 0; k < n; k++) collision.addPolygon(rectOf(F, H0 + u0 + ((u1 - u0) * k) / n, H0 + u0 + ((u1 - u0) * (k + 1)) / n, DB, DF, X, Z), undefined, y0 + ((y1 - y0) * (k + (y1 > y0 ? 0 : 1))) / n);
+  }
+  for (const [a, b, c, d, e] of [[36, 66, 83, 106, 80], [15, 37, 86, 107, 64], [86, 118, 101, 123, 61]]) collision.addPolygon(rectOf(F, a, b, DF, e, X, Z), undefined, d, c);
+  collision.addPolygon(rectOf(F, 45, 51, 67, 76, X, Z), undefined, 83);
   collision.addPolygon(rectOf(F, 12, 82, 80, 132, X, Z), undefined, 33);
   for (const [a, b, c, d, h] of [[15, 39, 106, 129, 46], [47, 74, 104, 129, 47], [17, 62, 81, 101, 51], [121, 157, 64, 97, 39]]) collision.addPolygon(rectOf(F, a, b, c, d, X, Z), undefined, h);
   collision.addPolygon(rectOf(F, 118, 160, 0.5, 16, X, Z), undefined, 132);
@@ -361,7 +371,7 @@ function oneGalleFace(uNight: Night, collision: Collision): Tower | null {
     const { f, w } = fr[0], depth = fr[1].w;
     for (const u of [a4(w, 0.35), a4(w, 0.65)]) box(solid, f, u, u + 0.8, 193.2, 194, -depth, 0, WHITE);
     box(solid, f, w * 0.3, w * 0.7, TOP, 194.5, -depth * 0.68, -depth * 0.32, CHARCOAL, false);
-    collision.addPolygon(p, undefined, 194);
+    collision.addPolygon(plan.map((v, i) => v + (i % 2 ? Z : X)), undefined, 194); // with its slots
   }
 
   // the office tower: white bands between two white piers on its long sides, 158 m
@@ -387,7 +397,8 @@ function oneGalleFace(uNight: Night, collision: Collision): Tower | null {
       for (const d of [-depth, -depth / 2, -0.8]) { const u = a < 0 ? 0 : L - 0.8; box(solid, long.f, u, u + 0.8, LOW, 151, d, d + 0.8, WHITE, false); }
     }
     box(solid, long.f, L * 0.22, L * 0.78, TOP + 0.6, TOP + 1.6, -depth - 0.8, 0.8, WHITE);
-    collision.addPolygon(op, undefined, 158);
+    collision.addPolygon(op, undefined, 152); // lower at both ends
+    collision.addPolygon(rectOf(long.f, L * 0.22, L * 0.78, -depth - 0.8, 0.8, X, Z), undefined, 158);
   }
 
   // the Shangri-La hotel: dark bronze glass between white piers, 134 m

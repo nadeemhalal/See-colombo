@@ -50,6 +50,36 @@ export function addIndoorLight<T extends THREE.MeshStandardMaterial>(mat: T, on:
   return mat;
 }
 
+/** draws nothing but its depth; with uFirst on it counts as nearer than anything else on the screen */
+const sheet = () => new THREE.ShaderMaterial({
+  colorWrite: false, uniforms: { uFirst: { value: 0 } },
+  vertexShader: `
+    uniform float uFirst;
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+    void main() {
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      #include <logdepthbuf_vertex>
+      if (uFirst > 0.5) {
+        #ifdef USE_REVERSED_DEPTH_BUFFER
+          gl_Position.z = gl_Position.w * 0.9999;
+        #else
+          gl_Position.z = -gl_Position.w * 0.9999;
+        #endif
+        #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
+          vFragDepth = 1.0;
+        #endif
+      }
+    }`,
+  fragmentShader: `
+    #include <common>
+    #include <logdepthbuf_pars_fragment>
+    void main() {
+      #include <logdepthbuf_fragment>
+      gl_FragColor = vec4(0.0);
+    }`,
+});
+
 export class Space {
   rooms: Room[] = [];
   cols: Col[] = [];
@@ -161,7 +191,7 @@ export class Interior {
   mb = new MeshBuilder(true, { aTile: 1 });
   glass = new MeshBuilder(false);
   ext = new MeshBuilder(true);
-  masks = new MeshBuilder(false);
+  masks: THREE.Mesh[] = [];
   private texts: { text: string; h: number; col: string; c: [number, number, number][]; back?: string }[] = [];
   ambient = 0.3;
 
@@ -236,12 +266,12 @@ export class Interior {
     };
     add(this.mb, mat, -20);
     if (this.texts.length) this.buildTexts();
-    add(this.masks, new THREE.MeshBasicMaterial({ colorWrite: false }), -10);
+    for (const m of this.masks) g.add(m);
     add(this.glass, new THREE.MeshStandardMaterial({ color: 0xbfd8dc, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }), 5);
     const e = add(this.ext, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), 0);
     if (e) e.castShadow = e.receiveShadow = true;
     this.space.finish();
-    this.mb = this.glass = this.ext = this.masks = null!;
+    this.mb = this.glass = this.ext = null!;
     this.lights = [];
   }
 
@@ -337,12 +367,31 @@ export class Kit {
     for (const [u, y, d] of [[u0, y0, d0], [u1, y0, d1], [u1, y1, d1], [u0, y1, d0]]) { const p = this.P(u, y, d); m.vert(p[0], p[1], p[2], n[0], n[1], n[2]); }
     m.tri(i, i + 1, i + 2); m.tri(i, i + 2, i + 3);
   }
-  /** opening in the city's own wall, seen from the -d side */
-  mask(u0: number, u1: number, y0: number, y1: number, d: number) {
-    const m = this.b.masks, i = m.count, [nu, nd] = this.dir(0, -1), n = this.b.N(nu, 0, nd);
+  /**
+   * Opening in the city's own wall, seen from the -d side: an invisible sheet that keeps the wall from being drawn
+   * over the room. While the camera is inside the opening (`deep` metres thick) the sheet stays just ahead of it.
+   */
+  mask(u0: number, u1: number, y0: number, y1: number, d: number, deep: number) {
+    const m = new MeshBuilder(false), i = 0, [nu, nd] = this.dir(0, -1), n = this.b.N(nu, 0, nd);
     for (const [u, y] of [[u0, y0], [u1, y0], [u1, y1], [u0, y1]]) { const p = this.P(u, y, d); m.vert(p[0], p[1], p[2], ...n); }
     m.triFacing(i, i + 1, i + 2, ...n); m.triFacing(i, i + 2, i + 3, ...n);
+    const mesh = new THREE.Mesh(m.build(), sheet()), out = new THREE.Vector3(...n), mid = new THREE.Vector3(...this.P((u0 + u1) / 2, (y0 + y1) / 2, d));
+    const eye = new THREE.Vector3(), wide = Math.abs(u1 - u0) / 2 + 0.1, tall = (y1 - y0) / 2 + 0.1;
+    mesh.renderOrder = -10; mesh.frustumCulled = false;
+    mesh.onBeforeRender = (_r, _s, cam) => {
+      // just before it is drawn, so that it never lags a frame behind the camera
+      const w = mesh.matrixWorld, at = mesh.parent!.matrixWorld;
+      eye.setFromMatrixPosition(cam.matrixWorld).sub(this.eye0.setFromMatrixPosition(at)).sub(mid);
+      const s = eye.dot(out), y = eye.y, u = Math.sqrt(Math.max(0, eye.lengthSq() - s * s - y * y));
+      const by = u < wide && Math.abs(y) < tall ? THREE.MathUtils.clamp(0.2 - s, 0, deep) : 0;
+      mesh.material.uniforms.uFirst.value = by > 0 ? 1 : 0;
+      mesh.material.uniformsNeedUpdate = true;
+      w.copy(at).multiply(this.move.makeTranslation(-out.x * by, 0, -out.z * by));
+    };
+    this.b.masks.push(mesh);
   }
+  private eye0 = new THREE.Vector3();
+  private move = new THREE.Matrix4();
   /** lettering on a surface facing -d */
   text(s: string, u0: number, u1: number, y0: number, y1: number, d: number, col = '#fff', back?: string) {
     this.b.sign(s, y1 - y0, col, [this.P(u1, y0, d), this.P(u0, y0, d), this.P(u0, y1, d), this.P(u1, y1, d)].map((p) => p) as [number, number, number][], back);
@@ -414,8 +463,10 @@ export class Kit {
     const [LU, LD] = this.map(0, -dep / 2);
     b.light(LU, y + h - 0.2, LD, 0.5, y - 0.5, y + h + 0.3);
     this.b.panel(...this.quad(-W, W, y + 0.02, -dep, IN), [0, 1, 0], o.floor ?? hex(0xc9c0b0), 0, 1.2);
-    this.deco(-W - 0.1, -W, y, y + h, -dep, IN, wall); this.deco(W, W + 0.1, y, y + h, -dep, IN, wall); this.deco(-W, W, y + h, y + h + 0.1, -dep, IN, wall);
-    this.mask(-W, W, y - 0.05, y + h, -dep - 0.01);
+    // the lining stands 2 cm inside the frame: in the same place the two would flicker through each other
+    const E = 0.02;
+    this.deco(-W - 0.1, -W + E, y, y + h, -dep + E, IN, wall); this.deco(W - E, W + 0.1, y, y + h, -dep + E, IN, wall); this.deco(-W, W, y + h - E, y + h + 0.1, -dep + E, IN, wall);
+    this.mask(-W, W, y - 0.05, y + h, -dep - 0.01, dep + IN);
     this.room(-W - 0.5, W + 0.5, y - 0.6, y + h + 0.6, -dep - AP, IN);
     this.col(-W - 1.5, W + 1.5, y - 1, y + 0.03, -dep - AP - 0.1, IN + 0.1);
     this.col(-W - 0.6, -W, y, y + h, -dep, IN); this.col(W, W + 0.6, y, y + h, -dep, IN);

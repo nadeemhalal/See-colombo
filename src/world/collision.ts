@@ -4,6 +4,8 @@ import type { Space } from './interiorKit';
 export interface Solid {
   rings: Flat[]; // [outer, ...holes]
   h: number;
+  /** how high its underside is; 0 for what stands on the ground */
+  y0: number;
   minX: number; minZ: number; maxX: number; maxZ: number;
 }
 interface Circle { x: number; z: number; r: number; h: number }
@@ -52,13 +54,13 @@ export class Collision {
       }
   }
 
-  addPolygon(outer: Flat, holes: Flat[] | undefined, h: number) {
+  addPolygon(outer: Flat, holes: Flat[] | undefined, h: number, y0 = 0) {
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
     for (let i = 0; i < outer.length; i += 2) {
       minX = Math.min(minX, outer[i]); maxX = Math.max(maxX, outer[i]);
       minZ = Math.min(minZ, outer[i + 1]); maxZ = Math.max(maxZ, outer[i + 1]);
     }
-    const s: Solid = { rings: [outer, ...(holes ?? [])], h, minX, minZ, maxX, maxZ };
+    const s: Solid = { rings: [outer, ...(holes ?? [])], h, y0, minX, minZ, maxX, maxZ };
     this.insert(s, minX, minZ, maxX, maxZ);
   }
 
@@ -95,7 +97,7 @@ export class Collision {
     const sp = this.spaceAt(x, y, z);
     if (sp) return sp.blocked(x, y, z);
     for (const it of this.near(x, z)) {
-      if ('rings' in it) { if (y < it.h && this.inside(it, x, z)) return true; }
+      if ('rings' in it) { if (y < it.h && y >= it.y0 && this.inside(it, x, z)) return true; }
     }
     return false;
   }
@@ -115,7 +117,7 @@ export class Collision {
           if (d < min && d > 1e-6) { pos.x = it.x + (dx / d) * min; pos.z = it.z + (dz / d) * min; moved = true; }
           continue;
         }
-        if (feetY >= it.h - 0.05) continue;
+        if (feetY >= it.h - 0.05 || feetY + 1.8 < it.y0) continue;
         if (pos.x < it.minX - r || pos.x > it.maxX + r || pos.z < it.minZ - r || pos.z > it.maxZ + r) continue;
         // closest point on all ring edges
         let best = Infinity, bx = 0, bz = 0;

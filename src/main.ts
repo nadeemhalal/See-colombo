@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import type { CityData } from './types';
-import { buildLandMask, isLand } from './world/landmask';
+import { buildWalkMask, isLand } from './world/landmask';
 import { Collision } from './world/collision';
 import { buildGround, buildSurfaces } from './world/ground';
 import { buildWater } from './world/water';
@@ -78,10 +78,7 @@ async function main() {
 
   setLoading('Mapping the coastline and Beira Lake…', 0.15);
   await nextFrame();
-  // roads are always walkable and drivable: this paints bridges over Beira Lake and the canals back
-  // as land (otherwise they are invisible walls) along with piers and breakwaters
-  const mask = buildLandMask(city.bounds, 2.5, city.coast, city.water,
-    city.piers.concat(city.roads.map((r) => ({ w: r.w + 1, p: r.p }))), city.land);
+  const mask = buildWalkMask(city, 2.5);
 
   const canvas = $('game') as HTMLCanvasElement;
   // reversed depth keeps far-off surfaces from flickering and lets the GPU skip hidden pixels; three.js
@@ -715,7 +712,7 @@ async function main() {
     const trainCount = others.length;
     for (const tk of parked) if (tk !== driving) tk.circles(others);
     const people = peds.circles();
-    collision.indoors = !driving;
+    collision.indoors = !driving && !flying; // rooms count only for people on foot
     interiors.exposure = renderer.toneMappingExposure;
     interiors.update(dt, player, camera);
 

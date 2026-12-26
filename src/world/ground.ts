@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { addLampLight } from './lamplight';
 import type { CityData } from '../types';
 import { MeshBuilder, ribbon, dashes, flatPolygon } from './geom';
-import type { LandMask } from './landmask';
+import { PAVEMENTS, type LandMask } from './landmask';
 import { SURFACE_GLSL, TILE, useTextures, type SurfaceTexture } from './surfaceTextures';
 import { ROAD_TYPES, AREA_KINDS } from '../types';
 
@@ -148,7 +148,7 @@ export function buildSurfaces(city: CityData): THREE.Group {
   for (const r of city.roads) {
     const cls = ROAD_TYPES[r.t];
     if (cls === 'footway') { ribbon(foot, r.p, r.w, 0.045); continue; }
-    if (cls !== 'service' && cls !== 'motorway') ribbon(pave, r.p, r.w + 3.6, 0.04);
+    if (cls !== 'service' && cls !== 'motorway') ribbon(pave, r.p, r.w + PAVEMENTS, 0.04);
     ribbon(asphalt, r.p, r.w, 0.07);
     if (cls === 'trunk' || cls === 'primary' || cls === 'secondary') dashes(marks, r.p, 0.15, 0.085, 3, 5);
     // solid white edge lines on the main roads, and a raised kerb along every road with a pavement

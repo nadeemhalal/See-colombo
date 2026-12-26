@@ -107,6 +107,9 @@ function foliageMaterial(map: THREE.Texture, near: boolean) {
   return addLampLight(m, 0.7);
 }
 
+/** upright scale of tree i: no two neighbours quite the same height */
+const tall = (t: CityData['trees'], i: number) => t[i + 3] * (t[i + 2] === 0 ? 0.85 + ((i * 7) % 5) * 0.08 : 0.92 + ((i * 7) % 5) * 0.05);
+
 export class Trees {
   /** distant versions, one instanced mesh per kind and patch */
   far = new THREE.Group();
@@ -129,7 +132,7 @@ export class Trees {
       let a = this.chunks.get(k);
       if (!a) this.chunks.set(k, (a = []));
       a.push(i);
-      collision.addCircle(t[i], t[i + 1], (t[i + 2] === 0 ? 0.22 : 0.4) * t[i + 3], 99);
+      collision.addCircle(t[i], t[i + 1], (t[i + 2] === 0 ? 0.22 : 0.4) * t[i + 3], (t[i + 2] === 0 ? 10.4 : 8.4) * tall(t, i)); // solid up to the crown and no higher: aircraft pass over
     }
   }
 
@@ -179,10 +182,10 @@ export class Trees {
   }
 
   private put(mesh: THREE.InstancedMesh, n: number, i: number) {
-    const t = this.t, palm = t[i + 2] === 0, s = t[i + 3];
+    const t = this.t, s = t[i + 3];
     const rot = ((Math.sin(i * 12.9898) * 43758.5453) % 1) * Math.PI * 2;
     this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot);
-    const sy = palm ? s * (0.85 + ((i * 7) % 5) * 0.08) : s * (0.92 + ((i * 7) % 5) * 0.05);
+    const sy = tall(t, i);
     mesh.setMatrixAt(n, this.m4.compose(this.p.set(t[i], 0, t[i + 1]), this.q, this.s.set(s, sy, s)));
     // from yellowish to bluish green, some darker than others
     const v = ((i * 31) % 17) / 17, w = ((i * 13) % 11) / 11;

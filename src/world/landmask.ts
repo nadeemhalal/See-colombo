@@ -1,6 +1,9 @@
 // Land / water raster. Shared by the build script (to keep filler buildings off water)
 // and the game (ground rendering + collision). Pure TypeScript, no Three.js.
-import type { Flat } from '../types';
+import type { CityData, Flat } from '../types';
+
+/** how much wider than the road the pavements on both sides make it (see ground.ts) */
+export const PAVEMENTS = 3.6;
 
 export interface LandMask {
   res: number; // metres per cell
@@ -78,7 +81,19 @@ export function buildLandMask(
     }
   }
 
-  // paint piers / breakwaters as land
+  const mask = { res, w, h, minX: b.minX, minZ: b.minZ, data };
+  paintLines(mask, piers);
+  return mask;
+}
+
+/** paint piers / breakwaters / bridges as land */
+function paintLines({ res, w, h, minX, minZ, data }: LandMask, piers: { w: number; p: Flat }[]) {
+  // blocks of 16 x 16 cells with water in or beside them: most roads are nowhere near any
+  const bw = (w >> 4) + 3, near = new Uint8Array(bw * ((h >> 4) + 3));
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) if (!data[r * w + c]) {
+    const k = ((r >> 4) + 1) * bw + (c >> 4) + 1;
+    if (near[k] !== 2) { for (const q of [-bw, 0, bw]) for (const e of [-1, 0, 1]) near[k + q + e] ||= 1; near[k] = 2; }
+  }
   for (const pier of piers) {
     const p = pier.p;
     const half = pier.w / 2;
@@ -90,7 +105,8 @@ export function buildLandMask(
         const t = s / steps;
         const x = x1 + (x2 - x1) * t, z = z1 + (z2 - z1) * t;
         const rad = Math.ceil(half / res);
-        const cc = Math.floor((x - b.minX) / res), rr = Math.floor((z - b.minZ) / res);
+        const cc = Math.floor((x - minX) / res), rr = Math.floor((z - minZ) / res);
+        if (cc >= 0 && rr >= 0 && cc < w && rr < h && !near[((rr >> 4) + 1) * bw + (cc >> 4) + 1]) continue;
         for (let dr = -rad; dr <= rad; dr++)
           for (let dc = -rad; dc <= rad; dc++) {
             const c = cc + dc, r = rr + dr;
@@ -100,7 +116,46 @@ export function buildLandMask(
       }
     }
   }
-  return { res, w, h, minX: b.minX, minZ: b.minZ, data };
+}
+
+/**
+ * The mask the game walks, drives and swims by: everything drawn as ground over water is solid, right to its
+ * edge (bridges with their pavements, rail bridges, piers, parks), and so are the slits between the two
+ * halves of a divided road. Anything left out would look like ground and drop you into the water.
+ */
+export function buildWalkMask(city: CityData, res: number): LandMask {
+  const base = buildLandMask(city.bounds, res, city.coast, city.water, [], city.land);
+  // a cell more on each side, so that every cell the edge touches counts
+  const lines = (q: { w: number; p: Flat }[]) => q.map(({ w, p }) => ({ w: w + res * 2, p }));
+  const roads = city.roads.map((r) => ({ w: r.t === 7 || r.t === 6 ? r.w : r.w + PAVEMENTS, p: r.p }));
+  const rails = [...city.rails, ...(city.trains?.routes ?? [])].map((p) => ({ w: 3.2, p }));
+  const m: LandMask = { ...base, data: base.data.slice() };
+  paintLines(m, lines([...city.piers, ...roads, ...rails]));
+  const { w, h, data, minX, minZ } = m;
+  for (const a of city.areas) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 1; i < a.p.length; i += 2) { lo = Math.min(lo, a.p[i]); hi = Math.max(hi, a.p[i]); }
+    const r0 = Math.max(0, Math.floor((lo - minZ) / res)), n = Math.min(h - 1, Math.floor((hi - minZ) / res)) - r0 + 1;
+    if (n < 1) continue;
+    const rows: number[][] = Array.from({ length: n }, () => []);
+    addCrossings(rows, [a.p, ...(a.holes ?? [])], true, minZ + r0 * res, res, n);
+    rows.forEach((row, r) => {
+      row.sort((x, y) => x - y);
+      for (let k = 0; k + 1 < row.length; k += 2)
+        for (let c = Math.max(0, Math.ceil((row[k] - minX) / res - 0.5)); c < w && minX + (c + 0.5) * res < row[k + 1]; c++) data[(r + r0) * w + c] = 255;
+    });
+  }
+  // slits up to three cells wide with a bridge on both sides
+  const built: number[] = [];
+  for (let i = 0; i < data.length; i++) if (data[i] !== base.data[i]) built.push(i);
+  const wet = (i: number) => data[i] === 0, bridge = (i: number) => data[i] !== 0 && base.data[i] === 0, slits: number[] = [];
+  for (const i of built) for (const d of [1, w, w + 1, w - 1]) {
+    let n = 0;
+    while (n < 3 && wet(i + d * (n + 1))) n++;
+    if (n && bridge(i + d * (n + 1))) for (let k = 1; k <= n; k++) slits.push(i + d * k);
+  }
+  for (const i of slits) data[i] = 255;
+  return m;
 }
 
 /** Nearest-cell lookup. Outside the mask, the nearest edge cell is used. */
