@@ -22,24 +22,19 @@
         <div class="keys"><span><b>WASD</b> move</span><span><b>Mouse</b> look</span><span><b>Enter</b> get in / out</span><span><b>M</b> map</span><span><b>H</b> all controls</span><span><b>Esc</b> pause</span></div>
       </div>
     </div>
+    <div id="splash"><img src="%BASE_URL%loading/splash.webp" alt="Colombo City Stories" fetchpriority="high" /></div>
     <!-- runs before the game's own code has downloaded, so the artwork is up straight away -->
     <script>
       (function () {
-        // [file, place, about it, lines about well-known Sri Lankans (one is picked)]
+        // [file, place, about it]
         var scenes = [
-          ['lotus', 'Lotus Tower', 'It rises about 350 metres above Beira Lake.',
-            ['Geoffrey Bawa, Sri Lanka’s best-known architect, designed the Seema Malaka temple on this lake.']],
-          ['kiribath', 'Kiribath', 'Rice cooked in coconut milk, with lunu miris. The first meal of the New Year.',
-            ['Lester James Peries took Sinhala cinema out of the studio with Rekava in 1956.', 'Susanthika Jayasinghe won an Olympic 200 metres medal at Sydney 2000.']],
-          ['metro', 'Fort', 'The clock tower on Chatham Street was once the city’s lighthouse too.',
-            ['Arthur C. Clarke, who wrote 2001: A Space Odyssey, made Colombo his home for decades.']],
-          ['pettah', 'Pettah', 'Jami Ul-Alfar, the Red Mosque, has stood here since 1909.',
-            ['Lester James Peries took Sinhala cinema out of the studio with Rekava in 1956.', 'Susanthika Jayasinghe won an Olympic 200 metres medal at Sydney 2000.']],
-          ['galleface', 'Galle Face', 'Kites and cricket on the Green, beside the Old Parliament.',
-            ['Arjuna Ranatunga captained Sri Lanka to the 1996 Cricket World Cup.', 'Muttiah Muralitharan took 800 Test wickets, more than anyone else.', 'In 1960 Sirimavo Bandaranaike became the world’s first woman prime minister.']],
+          ['lotus', 'Lotus Tower', 'It rises about 350 metres above Beira Lake.'],
+          ['kiribath', 'Kiribath', 'Rice cooked in coconut milk, with lunu miris. The first meal of the New Year.'],
+          ['metro', 'Fort', 'The clock tower on Chatham Street was once the city’s lighthouse too.'],
+          ['pettah', 'Pettah', 'Jami Ul-Alfar, the Red Mosque, has stood here since 1909.'],
+          ['galleface', 'Galle Face', 'Kites and cricket on the Green, beside the Old Parliament.'],
         ];
         for (var i = scenes.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = scenes[i]; scenes[i] = scenes[j]; scenes[j] = t; }
-        var said = {};
         scenes.forEach(function (s, n) {
           var d = document.createElement('div');
           d.className = 'scene ' + s[0];
@@ -48,20 +43,37 @@
             var im = new Image();
             im.className = part;
             im.alt = '';
-            im.fetchPriority = n ? 'low' : 'high';
+            im.fetchPriority = 'low';
             im.onerror = function () { im.remove(); };
             im.src = '%BASE_URL%loading/' + s[0] + '-' + part + '.webp';
             d.appendChild(im);
           });
-          var lines = s[3].filter(function (l) { return !said[l]; });
-          var line = lines[Math.floor(Math.random() * lines.length)] || '';
-          said[line] = 1;
           var c = document.createElement('div');
           c.className = 'caption';
-          [['h2', s[1]], ['p', s[2]], ['p', line]].forEach(function (x) { var e = document.createElement(x[0]); e.textContent = x[1]; c.appendChild(e); });
+          [['h2', s[1]], ['p', s[2]]].forEach(function (x) { var e = document.createElement(x[0]); e.textContent = x[1]; c.appendChild(e); });
           d.appendChild(c);
           document.getElementById('scenes').appendChild(d);
         });
+
+        // the opening: the title picture on black for 4 seconds while the city loads behind it, then the
+        // posters. It starts when the picture has arrived; a key or a tap skips it.
+        var splash = document.getElementById('splash'), pic = splash.querySelector('img'), t0 = performance.now(), done = false;
+        // when the posters start, in seconds after the page opened
+        function posters(after) { document.getElementById('loading').style.setProperty('--wait', (performance.now() - t0) / 1000 + after + 's'); }
+        function end() {
+          if (done) return;
+          done = true;
+          clearTimeout(late);
+          window.removeEventListener('keydown', skip, true);
+          splash.remove();
+        }
+        function skip(e) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { posters(0); end(); } }
+        function play() { if (!done) { clearTimeout(late); posters(4); splash.classList.add('play'); } }
+        var late = setTimeout(function () { posters(0); end(); }, 6000);
+        window.addEventListener('keydown', skip, true);
+        splash.addEventListener('click', skip);
+        splash.addEventListener('animationend', function (e) { if (e.target === splash) end(); });
+        pic.decode().then(play, function () { posters(0); end(); });
       })();
     </script>
 

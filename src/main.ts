@@ -409,11 +409,11 @@ async function main() {
   };
   bigmap.onTravel = travel;
 
-  // time of day: start late afternoon; a whole game day lasts 10 real minutes (T for 10x faster)
+  // time of day: start late afternoon; a whole game day lasts 20 real minutes (T for 10x faster)
   const today = new Date();
   const dayOfYear = Math.floor((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(today.getFullYear(), 0, 0)) / 864e5);
   let minutes = 16 * 60 + 30;
-  const DAY_RATE = 1440 / 600; // game minutes per real second
+  const DAY_RATE = 1440 / 1200; // game minutes per real second
   let timeRate = DAY_RATE;
 
   // overlays

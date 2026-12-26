@@ -137,7 +137,7 @@ Requirements:
 - Pedestrians walking on pavements, waiting at bus stops, crossing at junctions.
 - Traffic following lanes on real roads: tuk-tuks, buses, vans, cars, bikes.
 - Street dogs and crows.
-- Day/night cycle tied to real Colombo sun position (with time-of-day override). One game day lasts 10 real minutes. Street lights and lit windows at night.
+- Day/night cycle tied to real Colombo sun position (with time-of-day override). One game day lasts 20 real minutes. Street lights and lit windows at night.
 - Weather: clear, humid haze, afternoon monsoon downpour with wet roads.
 - Ambient sound: traffic, horns, sea, rail, call to prayer and temple bells at appropriate places and times, kept respectful.
 

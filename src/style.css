@@ -13,7 +13,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
    opacity only, so it keeps moving while the page is busy building the city. */
 #loading { position: fixed; inset: 0; overflow: hidden; background: #160e1e; z-index: 20; transition: opacity 0.6s; --each: 7s; --poster: Impact, Haettenschweiler, 'Arial Narrow Bold', 'Arial Black', sans-serif; }
 #loading.hidden { opacity: 0; pointer-events: none; }
-#loading .scene { position: absolute; inset: 0; opacity: 0; animation: scene calc(var(--each) * 5) linear infinite both; animation-delay: calc(var(--n) * var(--each) - 0.7s); }
+#loading .scene { position: absolute; inset: 0; opacity: 0; animation: scene calc(var(--each) * 5) linear infinite both; animation-delay: calc(var(--wait, 600s) + var(--n) * var(--each) - 0.7s); }
 #loading .scene img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: drift-bg calc(var(--each) * 5) linear infinite both; animation-delay: inherit; will-change: transform; }
 #loading .scene img.fg { animation-name: drift-fg; transform-origin: 50% 100%; }
 #loading .scene:nth-child(even) img { --way: -1; }
@@ -30,7 +30,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 #loading .pettah .caption { right: 27%; }
 #loading .caption h2 { margin: 0 0 6px; font: 400 clamp(30px, 3.6vw, 54px)/1 var(--poster); text-transform: uppercase; letter-spacing: 0.01em; }
 #loading .caption p { margin: 4px 0 0; font-size: 16px; line-height: 1.4; }
-#loading .caption p + p { color: #ffd98a; }
+/* the opening picture fades in and out on black, then the black lifts (opacity only, so it stays smooth
+   while the city is being built) */
+#splash { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: #000; }
+#splash img { width: min(92vw, 1400px); height: 86vh; object-fit: contain; opacity: 0; }
+#splash.play { animation: splash-lift 0.7s ease-in-out 4s both; }
+#splash.play img { animation: splash-pic 4s ease-in-out both; }
+@keyframes splash-pic { 0%, 5% { opacity: 0; } 27%, 78% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes splash-lift { from { opacity: 1; } to { opacity: 0; } }
 #scenes { position: absolute; inset: 0; }
 /* the shade sits between the pictures and the words */
 #loading .scene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 62%, rgba(16, 9, 24, 0.55) 80%, rgba(16, 9, 24, 0.88) 94%); }
@@ -222,7 +229,6 @@ body.touch #map-close { display: block; position: absolute; right: calc(12px + v
   body.touch #card { top: calc(190px + var(--t)); }
 }
 @media (max-height: 460px) {
-  #loading .caption p + p { display: none; }
   #start .logo { width: 170px; }
 }
 @media (orientation: landscape) {
