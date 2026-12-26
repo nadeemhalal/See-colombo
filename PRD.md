@@ -1,4 +1,4 @@
-# PRD: See Colombo (working title)
+# PRD: Colombo City Stories (working title)
 
 **A third-person, open-world walking and driving simulator set in a geographically accurate Colombo, Sri Lanka.**
 
@@ -142,7 +142,7 @@ Requirements:
 - Ambient sound: traffic, horns, sea, rail, call to prayer and temple bells at appropriate places and times, kept respectful.
 
 ### 5.4 Discovery and progression (v0.3)
-- **"See Colombo" landmark checklist:** visit landmarks to unlock a short fact card about each one.
+- **"Colombo City Stories" landmark checklist:** visit landmarks to unlock a short fact card about each one.
 - Fast travel between discovered landmarks.
 - Teleport-to-coordinate debug tool (enter lat/long, land there).
 - Optional light tasks later: deliver a parcel by tuk-tuk, catch the train to Wellawatte, find a food stall.

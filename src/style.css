@@ -25,8 +25,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 @keyframes drift-bg { 0% { transform: scale(1.06) translateX(calc(var(--way, 1) * 1.2%)); } 22%, 100% { transform: scale(1.1) translateX(calc(var(--way, 1) * -1.2%)); } }
 @keyframes drift-fg { 0% { transform: scale(1.06) translateX(calc(var(--way, 1) * -2.4%)); } 22%, 100% { transform: scale(1.16) translateX(calc(var(--way, 1) * 2.4%)); } }
 #loading .logo { position: absolute; left: 40px; top: 30px; transform: rotate(-4deg); font-family: var(--poster); text-transform: uppercase; line-height: 0.86; color: #fff; paint-order: stroke fill; -webkit-text-stroke: 10px #160e1e; }
-#loading .logo span { display: block; font-size: clamp(26px, 3.6vw, 56px); margin-left: 4px; }
-#loading .logo b { font-weight: 400; font-size: clamp(46px, 7vw, 112px); color: #ffc23d; }
+#loading .logo span { display: block; font-size: clamp(28px, 4.3vw, 69px); margin: 6px 0 0 4px; }
+#loading .logo b { display: block; font-weight: 400; font-size: clamp(46px, 7vw, 112px); color: #ffc23d; }
 #loading .caption { position: absolute; z-index: 1; right: 40px; bottom: 92px; width: min(480px, calc(100% - 80px)); text-align: right; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
 #loading .pettah .caption { right: 27%; }
 #loading .caption h2 { margin: 0 0 6px; font: 400 clamp(30px, 3.6vw, 54px)/1 var(--poster); text-transform: uppercase; letter-spacing: 0.01em; }

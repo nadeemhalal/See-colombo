@@ -1,4 +1,4 @@
-# See Colombo
+# Colombo City Stories
 
 A third-person, open-world walking simulator set in Colombo, Sri Lanka, built from real map data. See [PRD.md](PRD.md) for the full product plan.
 
