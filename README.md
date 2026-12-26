@@ -36,6 +36,13 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Roads, bridges and causeways are walkable everywhere, so you can walk from Galle Face to the Lotus Tower
 - Helicopters, light planes and jets to fly (`src/player/aircraft.ts`). Helicopters wait on eight helipads: Galle Face Green, the Lotus Tower grounds, the roofs of One Galle Face, Shangri-La, Altair, Cinnamon Life and ITC Ratnadipa, and the airstrip. Planes and jets start from a made-up airstrip on Port City's empty land
 - Boats to sail (`src/player/boat.ts`): speedboats, fishing boats, a sailing yacht, motor yachts and a cargo ship. They lie at a made-up pier at Galle Face, at Port City, in the harbour, at Kollupitiya beach and on Beira Lake (green boats on the map). Other ships, yachts and fishing boats sail by themselves offshore. Come alongside land to get off
+- A living sea (`src/world/water.ts`): swells rise towards the open shore, break into foam and wash up the beach, over paler shallows; the harbour, lakes and river stay calm
+- Swimming: walk into the sea, a lake or the river, or step off a boat, and you swim (front crawl, or treading water when still) and ride the waves (`src/player/controller.ts`)
+- Jobs that pay (K lists them, and a yellow beam leads to each one):
+  - Fishing (`src/game/fishing.ts`): get a permit at the Department of Fisheries (DFAR) in Maligawatta, paid from your first catch if you have no money, then fish from the shore, a lake or a boat. Ten local fish; the big ones bite only out at sea. Sell the catch at supermarkets, meat shops or the fish market, each with its own prices
+  - Bus driver (`src/game/busJob.ts`): Metro CM01 and CM06, SLTB 101, 103 and 138, as far as they lie on the map. Pull in at each stop for the fares, with extra for being on time and a careful shift
+  - Train driver (`src/game/trainJob.ts`): get in the front car of a stopped train and stop at each station on the mark
+- Cargills Food City, Keells, Arpico, LAUGFS, SPAR, meat shops and the Kollupitiya fish market where OpenStreetMap has them (`src/game/places.ts`), also on the full map
 - A sea breeze: trees lean in gusts, boughs swing and leaves flutter, and their shadows move with them
 - The crowd follows the clock: busiest by day, almost empty from 1 to 5 am, school children only from 6:30 am to 5 pm
 - Walk into One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and ten hotels (Shangri-La, Cinnamon Life, Hilton, Taj Samudra, Cinnamon Grand, Cinnamon Lakeside, Galadari, Mövenpick, Grand Oriental, Galle Face Hotel), with working lifts and escalators, sky lounges, the Lotus Tower's observation deck and most roofs
@@ -144,7 +151,9 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | W / S, A / D, Space | Boats: ahead and astern, steer, stop. Enter to board, and to go ashore when alongside land |
 | Shift | Afterburner (jet) |
 | 1 to 9 | In a lift: go to that floor |
-| J | Tap: skip the current taxi fare. Hold: taxi jobs on or off |
+| J | Tap: skip the current taxi fare. Hold: taxi jobs on or off. In a bus: choose a route or end the shift |
+| K | List of jobs |
+| B | Start fishing or pack up. Space strikes when the float dips; hold it to reel, let go when the line is about to snap |
 | N | Mute sound |
 | R | Back to Galle Face Green |
 | O | Change outfit |
@@ -173,7 +182,7 @@ src/
   main.ts           game setup and main loop
   world/            ground, water, roads, buildings, trees, Lotus Tower, ITC Ratnadipa, other hand-made towers, interiors, airstrip and helipads, sky/sun, collision, land mask
   player/           aircraft, boats and falls, input, rigged character (riggedCharacter.ts) and the fallback shape figure, movement, camera
-  game/             tuk-tuk taxi jobs
+  game/             jobs: taxi, fishing, bus and train; shops, money and menus
   traffic/          road graph, vehicle models, traffic simulation
   people/           pedestrian models (shader-animated) and simulation
   trains/           coastal line trains: timetable, station stops, boarding
@@ -191,6 +200,7 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 
 ## Known limitations
 
+- Jobs: the permit fee, most fish prices and the fares are game estimates. The Department of Fisheries isn't in OpenStreetMap, so it sits on a building at about the right place in Maligawatta. Shops use the brands' names and colours, not their logos. Bus lines run only as far as the map, and stops missing from OpenStreetMap are filled in.
 - Interiors are imagined; only the buildings around them follow the map. Kingsbury has no entrance because it isn't named in the map data. The Galle Face Hotel has only its lobby.
 - Flying is arcade style: aircraft level themselves, turn back past the edge of the map, and a wrecked one returns to its pad after 14 seconds.
 - The player model is a placeholder: the free Quaternius "Superhero" base body (athletic build, stylised face), not a likeness of the player. Clothes are painted onto the skin, so a sarong has the same shape as trousers and shirts are skin-tight. A model of your own can replace it (see "Player model" above).
@@ -199,7 +209,6 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 - Filler buildings are guesses. They follow streets but won't match real buildings.
 - Building heights without OSM tags are estimated from footprint size and area.
 - Ground is flat (Colombo is mostly 0 to 10 m). Elevation data is planned for v0.3.
-- No swimming yet (v0.3).
 - Train routes come from OSM. Where OSM maps the double track as one line, the build step draws a second track 3.8 m away so trains in each direction have their own. Trains leave the map at the south edge and come back about a minute later.
 - Only the coastal line runs. The Main Line and Kelani Valley Line tracks are drawn but have no trains.
 - Crashes are arcade physics: no damage, no injuries shown, and traffic vehicles don't crash into each other on their own. The no-fighting zone covers the places of worship in the landmark list (mosques, temples, churches and kovils); smaller ones elsewhere in the city are not covered yet.

@@ -97,6 +97,25 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
 #job.show { opacity: 1; }
 #job-title { font-weight: 700; font-size: 16px; }
 #job-info { font-size: 13px; opacity: 0.9; font-variant-numeric: tabular-nums; }
+#job-bar { display: none; height: 9px; margin: 7px 0 3px; border-radius: 5px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+#job-bar.show { display: block; }
+#job-bar i { display: block; height: 100%; transform-origin: left; }
+#menu {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; flex-direction: column; gap: 5px; z-index: 5;
+  background: rgba(16, 18, 22, 0.86); padding: 16px 18px; border-radius: 14px; border-top: 3px solid #04ecce; width: min(430px, 92vw); max-height: 84vh; overflow-y: auto; font-size: 15px;
+}
+#menu.show { display: flex; }
+#menu h3 { margin: 0; font-size: 19px; }
+#menu p { margin: 0 0 6px; font-size: 13px; opacity: 0.85; line-height: 1.4; }
+#menu span { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.07); }
+#menu span.off { background: none; padding: 2px 8px; }
+#menu span.off b { display: none; }
+#menu span.close { background: none; opacity: 0.7; }
+#menu b { width: 16px; color: var(--accent); }
+#menu em { font-style: normal; flex: 1; }
+#menu small { font-size: 13px; opacity: 0.85; text-align: right; font-variant-numeric: tabular-nums; }
+body.touch #menu.show { pointer-events: auto; touch-action: pan-y; }
+body.touch #menu span[data-pick] { padding: 11px 10px; }
 #job-toast {
   position: absolute; left: 50%; top: 22%; transform: translateX(-50%); background: var(--panel); padding: 9px 16px;
   border-radius: 10px; font-size: 15px; max-width: min(560px, calc(100% - 32px)); text-align: center; opacity: 0; transition: opacity 0.4s;

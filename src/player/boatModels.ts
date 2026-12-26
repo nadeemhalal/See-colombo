@@ -98,7 +98,7 @@ export function speedBoat(main: number, stripe: number): Airframe {
   const b = new Body(), G = 0xd9d6cc;
   hull(b, [[-3.4, 1.12, 0.82, 0.3, 0.88], [-1.5, 1.2, 0.84, 0.36, 0.87], [0.6, 1.17, 0.9, 0.36, 0.82], [2.2, 0.82, 0.99, 0.28, 0.66], [3.2, 0.34, 1.08, 0.14, 0.45], [3.7, 0.02, 1.13, 0.02, 0.4]], 0.55, { rail: 0xf4f4f2, band: stripe, side: main, bottom: 0x23303c, deck: 0xb9b2a2, inside: G });
   // foredeck, windscreen, seats
-  hull(b, [[0.95, 1.07, 0.96, 0.02, 1], [2.2, 0.74, 1.05, 0.02, 1], [3.2, 0.27, 1.12, 0.02, 1], [3.55, 0.03, 1.14, 0.02, 1]], 0, { rail: 0xf4f4f2, side: 0xf4f4f2, bottom: 0xf4f4f2, deck: 0xf4f4f2 }, 10);
+  hull(b, [[0.95, 1.07, 0.96, 0.02, 0.3], [2.2, 0.74, 1.05, 0.02, 0.3], [3.2, 0.27, 1.12, 0.02, 0.3], [3.55, 0.03, 1.14, 0.02, 0.3]], 0, { rail: 0xf4f4f2, side: 0xf4f4f2, bottom: 0xf4f4f2, deck: 0xf4f4f2 }, 10);
   b.box(2.1, 0.55, 0.08, 0, 0.68, 0.95, 0xf4f4f2);
   for (const e of [1, -1]) {
     b.pane(new THREE.BoxGeometry(1.0, 0.44, 0.03).rotateX(-0.6).rotateY(e * 0.16).translate(e * 0.52, 1.13, 0.98));

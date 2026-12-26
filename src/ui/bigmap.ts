@@ -64,6 +64,11 @@ export class BigMap {
 
   private fingers = new Map<number, { x: number; y: number }>();
   pads: { x: number; z: number }[] = [];
+  route: number[] | null = null;
+  shops: { x: number; z: number; name: string; color: string }[] = [];
+  /** where bus drivers start */
+  stands: { x: number; z: number; name: string }[] = [];
+  goal: { x: number; z: number } | null = null;
   /** boats you can take */
   boats: { pos: { x: number; z: number } }[] = [];
 
@@ -105,6 +110,28 @@ export class BigMap {
       const [sx, sy] = toScreen(p.x, p.z);
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.fillStyle = '#444';
       ctx.strokeText(p.n.toUpperCase(), sx, sy); ctx.fillText(p.n.toUpperCase(), sx, sy);
+    }
+    if (this.route) {
+      ctx.beginPath();
+      for (let i = 0; i < this.route.length; i += 2) { const [sx, sy] = toScreen(this.route[i], this.route[i + 1]); ctx.lineTo(sx, sy); }
+      ctx.lineJoin = ctx.lineCap = 'round';
+      ctx.lineWidth = 7; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineWidth = 4; ctx.strokeStyle = '#1787d8'; ctx.stroke();
+    }
+    // shops that buy fish; their names once zoomed in
+    const tag = (x: number, y: number, color: string, letter: string, name: string) => {
+      ctx.fillStyle = color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(x - 7.5, y - 7.5, 15, 15, 3); ctx.fill(); ctx.stroke();
+      ctx.font = '700 10px system-ui, sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(letter, x, y + 0.5);
+      if (this.scale < 0.75 && letter !== 'D') return;
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.fillStyle = '#222';
+      ctx.strokeText(name, x, y + 15); ctx.fillText(name, x, y + 15);
+    };
+    for (const q of this.shops) { const [sx, sy] = toScreen(q.x, q.z); tag(sx, sy, q.color, q.name[0], q.name); }
+    for (const q of this.stands) { const [sx, sy] = toScreen(q.x, q.z); tag(sx, sy, '#5b3fa8', 'B', q.name); }
+    if (this.goal) {
+      const [sx, sy] = toScreen(this.goal.x, this.goal.z);
+      ctx.beginPath(); ctx.arc(sx, sy, 13, 0, Math.PI * 2); ctx.lineWidth = 4; ctx.strokeStyle = '#ffc928'; ctx.stroke();
     }
     // helipads
     ctx.font = '700 11px system-ui, sans-serif';

@@ -92,7 +92,7 @@ export interface CityData {
   /** waterway lines without polygons (small canals, streams) */
   waterways: { w: number; p: Flat }[];
   /** breakwaters and piers */
-  piers: { w: number; p: Flat }[];
+  piers: { w: number; p: Flat; /** on legs: waves pass under it */ open?: boolean }[];
   /** stride 4: x, z, kind (0 = coconut palm, 1 = broadleaf), scale */
   trees: Flat;
   /** how many of `buildings` are generated filler rather than OSM footprints (they come last) */

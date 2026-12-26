@@ -9,6 +9,9 @@ export class Minimap {
   zoom = 1.1; // screen px per map px
   /** job markers (taxi pick-up, drop-off): pinned to the rim when off the map */
   markers: { x: number; z: number; color: string }[] = [];
+  /** a line to follow: x, z pairs */
+  route: number[] | null = null;
+  shops: { x: number; z: number; color: string }[] = [];
 
   constructor(el: HTMLCanvasElement, private map: HTMLCanvasElement, private labels: RoadLabel[], private city: CityData, private visited: Set<string>) {
     el.width = this.size * this.dpr;
@@ -36,6 +39,23 @@ export class Minimap {
     ctx.rotate(camYaw);
     ctx.scale(zm, zm);
     ctx.drawImage(this.map, -mx, -mz);
+
+    if (this.route) {
+      const p = this.route;
+      ctx.beginPath();
+      for (let i = 0; i < p.length; i += 2) ctx.lineTo((p[i] - px) / MAP_MPP, (p[i + 1] - pz) / MAP_MPP);
+      ctx.lineJoin = ctx.lineCap = 'round';
+      ctx.lineWidth = 7 / zm; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.stroke();
+      ctx.lineWidth = 4 / zm; ctx.strokeStyle = '#1787d8'; ctx.stroke();
+    }
+    for (const q of this.shops) {
+      const x = (q.x - px) / MAP_MPP, z = (q.z - pz) / MAP_MPP, r = 4.5 / zm;
+      if (Math.hypot(x, z) * zm > R) continue;
+      ctx.save(); ctx.translate(x, z); ctx.rotate(-camYaw);
+      ctx.fillStyle = q.color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 / zm;
+      ctx.fillRect(-r, -r, r * 2, r * 2); ctx.strokeRect(-r, -r, r * 2, r * 2);
+      ctx.restore();
+    }
 
     // landmarks
     for (const l of this.city.landmarks) {

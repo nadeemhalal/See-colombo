@@ -45,6 +45,10 @@ export interface PlayerFigure {
   rideSpeed?: number;
   /** thrown to the ground, or getting up from it */
   fall?: FallPose | null;
+  /** swimming: 0 treading water .. 1 front crawl */
+  swim?: number | null;
+  /** holding a fishing rod at this angle (radians up from level) */
+  rod?: number | null;
   outfit: number;
   setOutfit(i: number): Outfit;
   punch(): boolean;
@@ -60,6 +64,9 @@ const GET_UP: Key[] = [
   { hip: [0.8, -0.04], pelvis: 0.3, back: 0.4, wrist: [0.25, 0.75, 0.3], ankle: [0.12, 0.09, 0], knee: [0.2, 0.1, 1] },
 ];
 const smooth = (x: number) => x * x * (3 - 2 * x);
+
+/** where a fishing rod is held, in the figure's own space */
+export const ROD_HAND = new THREE.Vector3(-0.08, 1.06, 0.4);
 
 const HEIGHT = 1.74;
 const PUNCH_SPEED = 1.7;
@@ -113,6 +120,10 @@ export class RiggedCharacter implements PlayerFigure {
   private fist: [THREE.Object3D, THREE.Quaternion][] = [];
 
   fall: FallPose | null = null;
+  swim: number | null = null;
+  rod: number | null = null;
+  private stroke = 0;
+  private crawl = 0;
   private mixer: THREE.AnimationMixer;
   private model: THREE.Object3D;
   private baseY = 0;
@@ -375,6 +386,9 @@ export class RiggedCharacter implements PlayerFigure {
     if (this.ride) { this.hold(this.ride, dt); return; }
     this.propW = 0;
     if (this.fall) { this.sprawl(this.fall); return; }
+    if (this.swim !== null) { this.swimming(this.swim, dt); return; }
+    this.crawl = 0;
+    if (this.rod !== null) this.holdRod(this.rod);
     if (this.hips && sitW > 0.001) {
       this.root.updateMatrixWorld(true);
       const hipY = this.hips.getWorldPosition(this.tmp).y - this.root.getWorldPosition(new THREE.Vector3()).y;
@@ -452,6 +466,52 @@ export class RiggedCharacter implements PlayerFigure {
       a.lerp(std[`hand_${k}`], 1 - w); g.lerp(std[`foot_${k}`], 1 - w);
       this.reach(ua, la, hand, world(a.x, a.y, a.z), dir(side, f.air ? 0 : 0.35, -0.5));
       this.reach(th, calf, foot, world(g.x, g.y, g.z), dir(pole.x, pole.y, pole.z));
+    }
+  }
+
+  /** both hands on the rod: the right at the grip (see ROD_HAND), the left further up */
+  private holdRod(a: number) {
+    this.root.updateMatrixWorld(true);
+    const dir = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).transformDirection(this.root.matrixWorld);
+    for (const [k, side, up] of [['r', -1, -0.04], ['l', 1, 0.24]] as const) {
+      const ua = this.bones.get(`upperarm_${k}`), la = this.bones.get(`lowerarm_${k}`), hand = this.bones.get(`hand_${k}`);
+      if (!ua || !la || !hand) continue;
+      const p = new THREE.Vector3(ROD_HAND.x + 0.03 * side, ROD_HAND.y + Math.sin(a) * up - 0.03, ROD_HAND.z + Math.cos(a) * up - 0.06);
+      this.reach(ua, la, hand, this.root.localToWorld(p), dir(0.7 * side, -1, -0.3));
+    }
+    for (const [b, q] of this.fist) b.quaternion.copy(q);
+  }
+
+  /** in the water, the root at the surface: upright and sculling when still, front crawl when moving */
+  private swimming(v: number, dt: number) {
+    const B = (n: string) => this.bones.get(n), hips = this.hips, spine = B('spine_01'), head = B('head');
+    if (!hips || !spine || !head) return;
+    this.crawl = damp(this.crawl, v > 0.05 ? 1 : 0, 3, dt);
+    this.stroke += dt * (2.2 + 3.4 * v);
+    const w = smooth(this.crawl), t = this.stroke, mix = (a: number, b: number) => a + (b - a) * w;
+    this.root.updateMatrixWorld(true);
+    const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+    const dir = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).transformDirection(this.root.matrixWorld);
+    const world = (x: number, y: number, z: number) => this.root.localToWorld(new THREE.Vector3(x, y, z));
+    const turn = (o: THREE.Object3D, axis: THREE.Vector3, a: number) => this.setWorldTurn(o, new THREE.Quaternion().setFromAxisAngle(axis, a).multiply(o.getWorldQuaternion(new THREE.Quaternion())));
+    const hipY = mix(-0.4, -0.08), hipZ = mix(0, -0.35);
+    this.model.position.add(new THREE.Vector3(0, hipY, hipZ).sub(this.root.worldToLocal(at(hips))));
+    this.model.updateMatrixWorld(true);
+    turn(hips, dir(1, 0, 0), mix(0.12, 1.42));
+    // the body rolls with each stroke
+    turn(spine, dir(0, 0, 1), 0.28 * w * Math.sin(t));
+    turn(head, dir(1, 0, 0), -0.85 * w);
+    for (const [k, side] of [['l', 1], ['r', -1]] as const) {
+      const ua = B(`upperarm_${k}`), la = B(`lowerarm_${k}`), hand = B(`hand_${k}`), th = B(`thigh_${k}`), calf = B(`calf_${k}`), foot = B(`foot_${k}`);
+      if (!ua || !la || !hand || !th || !calf || !foot) continue;
+      const a = -t + (side > 0 ? 0 : Math.PI), sh = this.root.worldToLocal(at(ua));
+      // over the water going forward, under it pulling back
+      const crawl = new THREE.Vector3(sh.x + 0.05 * side, sh.y + (Math.sin(a) > 0 ? 0.38 : 0.5) * Math.sin(a), sh.z + 0.12 + 0.5 * Math.cos(a));
+      const scull = new THREE.Vector3((0.48 + 0.14 * Math.sin(t * 1.4)) * side, -0.2, 0.28 + 0.1 * Math.cos(t * 1.4));
+      const p = scull.lerp(crawl, w);
+      this.reach(ua, la, hand, world(p.x, p.y, p.z), dir(side, mix(-0.6, 0.7), mix(-0.4, 0)));
+      const kick = Math.sin(t * 3 + (side > 0 ? 0 : Math.PI)), tread = Math.sin(t * 1.5 + (side > 0 ? 0 : Math.PI));
+      this.reach(th, calf, foot, world(mix(0.17, 0.1) * side, mix(-1.22 + 0.12 * tread, -0.24 + 0.13 * kick), mix(0.12 * tread, -1.17)), dir(0.25 * side, mix(0.1, -1), mix(1, 0)));
     }
   }
 

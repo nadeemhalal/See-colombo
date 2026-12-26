@@ -2,9 +2,8 @@ import * as THREE from 'three';
 import type { CityData, Landmark } from '../types';
 import type { Pedestrians } from '../people/pedestrians';
 import type { RoadGraph } from '../traffic/roadGraph';
+import { read, store, type Wallet } from './wallet';
 
-const $ = (id: string) => document.getElementById(id)!;
-const MONEY_KEY = 'seeColombo.rupees';
 const JOBS_KEY = 'seeColombo.taxiJobs';
 
 /** metered fare, roughly what a Colombo tuk-tuk charges: Rs 100 for the first km, then Rs 85 a km */
@@ -33,20 +32,15 @@ export interface TaxiContext {
  */
 export class Taxi {
   group = new THREE.Group();
-  money = 0;
   enabled = true;
   private state: State = { kind: 'idle', wait: 2 };
   private pin: THREE.Group;
   private beam: THREE.Mesh;
-  private toastT = 0;
   private lastTuk: { x: number; z: number; heading: number } | null = null;
   private time = 0;
 
-  constructor(private city: CityData, private peds: Pedestrians, private roads: RoadGraph, private onPaid: () => void = () => {}) {
-    try {
-      this.money = Number(localStorage.getItem(MONEY_KEY) ?? 0) || 0;
-      this.enabled = localStorage.getItem(JOBS_KEY) !== 'off';
-    } catch { /* storage blocked */ }
+  constructor(private city: CityData, private peds: Pedestrians, private roads: RoadGraph, private wallet: Wallet) {
+    this.enabled = read(JOBS_KEY) !== 'off';
     if (!this.enabled) this.state = { kind: 'off' };
 
     // a bobbing yellow marker over the person waving
@@ -64,7 +58,6 @@ export class Taxi {
     );
     this.beam.visible = false;
     this.group.add(this.pin, this.beam);
-    this.showMoney();
   }
 
   /** tap J: pass on the current fare (a passenger on board gets out, unpaid) */
@@ -73,12 +66,10 @@ export class Taxi {
     if (s.kind === 'pickup') {
       this.peds.releaseFare(s.ped);
       this.state = { kind: 'idle', wait: 6 };
-      $('job').classList.remove('show');
       this.toast('Fare skipped. Someone else will wave you down soon.');
     } else if (s.kind === 'ride') {
       this.letOut(s.ped);
       this.state = { kind: 'idle', wait: 8 };
-      $('job').classList.remove('show');
       this.toast('You let your passenger out. No fare.');
     } else if (s.kind === 'off') this.toast('Taxi jobs are off. Hold J to turn them on.');
     else this.toast('No fare to skip. Hold J to stop taking fares.');
@@ -87,7 +78,7 @@ export class Taxi {
   /** hold J: start or stop taking fares */
   toggle() {
     this.enabled = !this.enabled;
-    try { localStorage.setItem(JOBS_KEY, this.enabled ? 'on' : 'off'); } catch { /* storage blocked */ }
+    store(JOBS_KEY, this.enabled ? 'on' : 'off');
     if (!this.enabled) {
       const riding = this.state.kind === 'ride';
       if (this.state.kind === 'ride') { this.letOut(this.state.ped); this.state = { kind: 'idle', wait: 0 }; }
@@ -111,7 +102,6 @@ export class Taxi {
     if (this.state.kind !== 'ride') return;
     this.letOut(this.state.ped);
     this.state = { kind: 'idle', wait: 8 };
-    $('job').classList.remove('show');
     this.toast('Your passenger got out. No fare.');
   }
 
@@ -133,10 +123,6 @@ export class Taxi {
 
   update(dt: number, ctx: TaxiContext) {
     this.time += dt;
-    if (this.toastT > 0) {
-      this.toastT -= dt;
-      if (this.toastT <= 0) $('job-toast').classList.remove('show');
-    }
     const s = this.state;
     const tuk = ctx.tuk;
     if (tuk) this.lastTuk = { x: tuk.x, z: tuk.z, heading: tuk.heading };
@@ -206,16 +192,13 @@ export class Taxi {
     const quick = THREE.MathUtils.clamp((s.par - s.t) / (s.par * 0.4), 0, 1);
     const care = s.worst > 7 ? 0 : Math.max(0, 1 - s.knocks * 0.25);
     const tip = Math.round((fare * 0.3 * quick * care) / 10) * 10;
-    this.money += fare + tip;
-    try { localStorage.setItem(MONEY_KEY, String(this.money)); } catch { /* storage blocked */ }
+    this.wallet.earn(fare + tip);
     this.letOut(s.ped);
     const verdict = s.worst > 7 ? 'That crash scared them: no tip.'
       : s.knocks === 0 && quick > 0 ? 'Smooth and quick. Thank you!'
       : s.knocks > 2 ? 'A bumpy ride.'
       : quick <= 0 ? 'Took a while, but you got there.' : 'Nice driving.';
     this.toast(`${s.to.n}: fare Rs ${fare.toLocaleString()}${tip ? ` + tip Rs ${tip.toLocaleString()}` : ''}. ${verdict}`, 6);
-    this.showMoney(true);
-    this.onPaid();
     this.state = { kind: 'idle', wait: 6 };
   }
 
@@ -224,7 +207,6 @@ export class Taxi {
     if (s.kind === 'pickup' || s.kind === 'ride') this.peds.releaseFare(s.ped);
     if (s.kind !== 'off') this.state = { kind: 'idle', wait: 8 };
     if (msg) this.toast(msg);
-    $('job').classList.remove('show');
   }
 
   /** a point at the kerb of the nearest drivable road to (x, z) */
@@ -248,31 +230,18 @@ export class Taxi {
   }
 
   private panel(ctx: TaxiContext) {
-    const s = this.state, el = $('job');
-    if (s.kind !== 'pickup' && s.kind !== 'ride') { el.classList.remove('show'); return; }
-    el.classList.add('show');
+    const s = this.state;
+    if (s.kind !== 'pickup' && s.kind !== 'ride') return;
     const km = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
     if (s.kind === 'pickup') {
       const f = this.peds.fareAt(s.ped);
-      $('job-title').textContent = 'Pick up your fare';
-      $('job-info').textContent = `${km(Math.hypot(f.x - ctx.px, f.z - ctx.pz))} away · stop beside them`;
+      this.wallet.panel('Pick up your fare', `${km(Math.hypot(f.x - ctx.px, f.z - ctx.pz))} away · stop beside them`);
     } else {
       const left = Math.max(0, s.par - s.t);
       const mm = Math.floor(left / 60), ss = Math.floor(left % 60);
-      $('job-title').textContent = `To ${s.to.n}`;
-      $('job-info').textContent = `${km(Math.hypot(s.x - ctx.px, s.z - ctx.pz))} · tip time ${mm}:${String(ss).padStart(2, '0')}${s.knocks ? ` · ${s.knocks} bump${s.knocks > 1 ? 's' : ''}` : ''}`;
+      this.wallet.panel(`To ${s.to.n}`, `${km(Math.hypot(s.x - ctx.px, s.z - ctx.pz))} · tip time ${mm}:${String(ss).padStart(2, '0')}${s.knocks ? ` · ${s.knocks} bump${s.knocks > 1 ? 's' : ''}` : ''}`);
     }
   }
 
-  private toast(msg: string, secs = 4.5) {
-    $('job-toast').textContent = msg;
-    $('job-toast').classList.add('show');
-    this.toastT = secs;
-  }
-
-  private showMoney(flash = false) {
-    const el = $('money');
-    el.textContent = `Rs ${this.money.toLocaleString()}`;
-    if (flash) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
-  }
+  private toast(msg: string, secs = 4.5) { this.wallet.toast(msg, secs); }
 }

@@ -92,6 +92,8 @@ class Wake {
 }
 
 export class Boat {
+  /** how far the water stands above SEA at a place */
+  static lift: (x: number, z: number) => number = () => 0;
   readonly frame: Airframe;
   readonly spec: Spec;
   readonly wake: Wake;
@@ -107,6 +109,7 @@ export class Boat {
   private lean = 0;
   private trim = 0;
   private t = Math.random() * 100;
+  private rise = 0;
 
   constructor(readonly kind: BoatKind, x: number, z: number, heading: number, main: number, second: number) {
     this.spec = SPEC[kind];
@@ -132,6 +135,11 @@ export class Boat {
     const hx = Math.sin(this.heading), hz = Math.cos(this.heading), dx = p.x - this.pos.x, dz = p.z - this.pos.z;
     const al = THREE.MathUtils.clamp(dx * hx + dz * hz, -this.spec.half * 0.9, this.spec.half * 0.9);
     return Math.max(0, Math.hypot(dx - hx * al, dz - hz * al) - this.spec.beam);
+  }
+  /** the hull as a row of circles, for swimmers */
+  circles(out: { x: number; z: number; r: number }[]) {
+    const { half, beam } = this.spec, hx = Math.sin(this.heading), hz = Math.cos(this.heading), n = Math.ceil(half / beam);
+    for (let i = -n; i <= n; i++) { const u = (i / n) * (half - beam * 0.6); out.push({ x: this.pos.x + hx * u, z: this.pos.z + hz * u, r: beam * 0.9 }); }
   }
   /** dry land close enough to step onto, nearest first */
   landing(mask: LandMask, collision: Collision): [number, number] | null {
@@ -228,7 +236,9 @@ export class Boat {
   sync(dt: number) {
     this.t += dt;
     const g = this.group, S = this.spec, t = this.t, b = S.bob;
-    g.position.set(this.pos.x, SEA + b * (0.07 * Math.sin(t * 1.15) + 0.045 * Math.sin(t * 1.9 + 1)) + Math.max(0, -this.trim) * S.half * 0.35, this.pos.z);
+    const up = Boat.lift(this.pos.x, this.pos.z);
+    this.rise = dt ? this.rise + (up - this.rise) * Math.min(1, dt * 2) : up;
+    g.position.set(this.pos.x, SEA + this.rise + b * (0.07 * Math.sin(t * 1.15) + 0.045 * Math.sin(t * 1.9 + 1)) + Math.max(0, -this.trim) * S.half * 0.35, this.pos.z);
     g.rotation.set(this.trim + b * 0.022 * Math.sin(t * 1.35 + 0.6), this.heading, this.lean + b * 0.035 * Math.sin(t * 0.95));
     g.updateMatrixWorld();
   }
@@ -237,7 +247,7 @@ export class Boat {
 /** the pier on the Galle Face seafront; call before the land is worked out */
 const PIER = { z: 1290, shore: 204, x: 62, w: 5 };
 export function prepareHarbour(city: CityData) {
-  city.piers.push({ w: PIER.w, p: [PIER.shore, PIER.z, PIER.x, PIER.z] }, { w: PIER.w, p: [PIER.x, PIER.z - 34, PIER.x, PIER.z + 34] });
+  city.piers.push({ w: PIER.w, open: true, p: [PIER.shore, PIER.z, PIER.x, PIER.z] }, { w: PIER.w, open: true, p: [PIER.x, PIER.z - 34, PIER.x, PIER.z + 34] });
 }
 
 /** everything afloat: boats to take, and the traffic at sea */

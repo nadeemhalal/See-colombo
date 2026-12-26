@@ -5,8 +5,8 @@ import { PHONE } from './device';
 // that change with what you are doing. They press the same keys as the keyboard does, so the game itself
 // needs no second set of controls.
 
-export type TouchMode = 'foot' | 'drive' | 'heli' | 'plane' | 'jet' | 'train';
-export interface TouchState { mode: TouchMode; prompt: string; canLeave: boolean; taxi: boolean }
+export type TouchMode = 'foot' | 'drive' | 'heli' | 'plane' | 'jet' | 'train' | 'cab' | 'boat' | 'fish' | 'swim';
+export interface TouchState { mode: TouchMode; prompt: string; canLeave: boolean; taxi: boolean; /** the key the big button presses */ key?: string }
 
 interface Button { code: string; label: string; big?: boolean; toggle?: boolean }
 const BUTTONS: Record<TouchMode, Button[]> = {
@@ -16,6 +16,10 @@ const BUTTONS: Record<TouchMode, Button[]> = {
   plane: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }],
   jet: [{ code: 'Space', label: 'Up', big: true }, { code: 'KeyC', label: 'Down', big: true }, { code: 'ShiftLeft', label: 'Boost', toggle: true }],
   train: [],
+  cab: [{ code: 'Space', label: 'Brake', big: true }, { code: 'KeyQ', label: 'Horn' }],
+  boat: [{ code: 'Space', label: 'Stop', big: true }, { code: 'KeyQ', label: 'Horn' }, { code: 'KeyB', label: 'Fish' }],
+  fish: [{ code: 'Space', label: 'Reel', big: true }, { code: 'KeyB', label: 'Pack up' }],
+  swim: [{ code: 'ShiftLeft', label: 'Fast', toggle: true }],
 };
 /** keep getting a finger's movements after it slides off; it may already be gone */
 const capture = (el: HTMLElement, id: number) => { try { el.setPointerCapture(id); } catch { /* lifted */ } };
@@ -37,6 +41,7 @@ export class TouchControls {
   private looks = new Map<number, { x: number; y: number }>();
   private pinch = 0;
   private mode: TouchMode | '' = '';
+  private actKey = 'Enter';
 
   constructor(private input: Input) {
     const { root, stick, pad, act, menu } = this;
@@ -60,9 +65,13 @@ export class TouchControls {
     const key = (code: string) => () => input.tap(code);
     item('Map', key('KeyM')); item('Pause', () => this.onPause()); item('Back to Galle Face', key('KeyR'));
     item('An hour later', key('BracketRight')); item('Change outfit', key('KeyO')); item('Sound on / off', key('KeyN')); item('Graphics: High / Low', key('KeyG'));
-    item('Skip taxi fare', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
+    item('Jobs', key('KeyK')); item('Skip taxi fare / bus route', key('KeyJ')); item('Taxi jobs on / off', () => { input.hold('KeyJ', true); setTimeout(() => input.hold('KeyJ', false), 900); });
     more.addEventListener('click', () => menu.classList.toggle('open'));
-    act.addEventListener('click', key('Enter'));
+    act.addEventListener('click', () => input.tap(this.actKey));
+    document.getElementById('menu')!.addEventListener('click', (e) => {
+      const n = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]')?.dataset.pick;
+      if (n) input.tap(`Digit${n}`);
+    });
 
     // the lift's floor list and the small map can be tapped
     document.getElementById('lift')!.addEventListener('click', (e) => {
@@ -125,8 +134,8 @@ export class TouchControls {
     this.knob.style.transform = `translate(${dx * REACH}px, ${dy * REACH}px)`;
     this.input.stick.r = Math.abs(dx) < 0.14 ? 0 : dx;
     // on wheels and wings a thumb pushed sideways should not touch the brakes
-    const dead = this.mode === 'foot' ? 0.14 : 0.34;
-    this.input.stick.f = Math.abs(dy) < dead ? 0 : this.mode === 'foot' ? -dy : -Math.sign(dy);
+    const walk = this.mode === 'foot' || this.mode === 'swim' || this.mode === 'fish', dead = walk ? 0.14 : 0.34;
+    this.input.stick.f = Math.abs(dy) < dead ? 0 : walk ? -dy : -Math.sign(dy);
   }
   private letGo() {
     this.stickId = -1;
@@ -168,6 +177,7 @@ export class TouchControls {
         return el;
       }));
     }
+    this.actKey = s.key ?? 'Enter';
     const text = s.prompt || (s.canLeave ? 'Get out' : '');
     if (this.act.textContent !== text) this.act.textContent = text;
     this.act.classList.toggle('show', !!text);

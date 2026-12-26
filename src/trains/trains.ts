@@ -80,6 +80,10 @@ export class Trains {
   stops: Stop[][] = [];
   /** set by main: whether the player is aboard (trains then wait at the map edge instead of leaving) */
   riding: Train | null = null;
+  /** the train the player is driving, their hand on the controls, and whether something on the line has stopped it */
+  driven: Train | null = null;
+  control = { f: 0, brake: false };
+  held = false;
   onHorn: (x: number, z: number, long: boolean) => void = () => {};
   private a = { x: 0, z: 0 };
   private b = { x: 0, z: 0 };
@@ -135,6 +139,22 @@ export class Trains {
     t.state = wait > 0 ? 'dwell' : 'run';
     t.timer = wait;
     t.stopName = route === 0 ? 'Maradana' : '';
+  }
+
+  /** the player takes the controls of a stopped train */
+  drive(t: Train) {
+    if (this.stops[t.route][t.next - 1]?.terminus) this.depart(t, 0, 1);
+    this.driven = t;
+    t.state = 'run'; t.speed = 0;
+  }
+  /** back to the timetable */
+  release(t: Train) {
+    if (this.driven !== t) return;
+    this.driven = null; this.held = false;
+    if (t.speed > 0.4) return;
+    const last = this.stops[t.route][t.next - 1];
+    t.speed = 0;
+    if (last && Math.abs(last.s - t.s) < 40) { t.state = 'dwell'; t.timer = last.terminus ? TERMINUS_DWELL : DWELL; t.stopName = last.name; }
   }
 
   /** car centres and headings */
@@ -238,11 +258,20 @@ export class Trains {
           if (t.hornT <= 0) this.hornAt(t, true);
         }
 
+        if (t === this.driven) {
+          const { f, brake } = this.control, cap = Math.sqrt(3.4 * Math.max(0, Math.min(blocked - 6, endS - t.s)));
+          t.speed = Math.max(0, t.speed + (brake ? -1.7 : f > 0 ? 0.85 * (1 - t.speed / 21) : f < 0 ? -0.95 : -0.03) * dt);
+          this.held = blocked < Infinity && t.speed > cap;
+          if (t.speed > cap) t.speed = Math.max(cap, t.speed - 3 * dt);
+          t.s += t.speed * dt;
+          t.stopName = t.speed > 0.4 ? '' : t.stopName;
+        } else {
         const acc = want > t.speed ? ACC : DEC * 1.6;
         t.speed += Math.sign(want - t.speed) * Math.min(Math.abs(want - t.speed), acc * dt);
         t.s += t.speed * dt;
+        }
 
-        if (stop && t.s >= stop.s - 0.6 && t.speed < 0.4) {
+        if (t === this.driven) { /* the driver decides where to stop */ } else if (stop && t.s >= stop.s - 0.6 && t.speed < 0.4) {
           t.speed = 0;
           t.state = 'dwell';
           t.timer = stop.terminus ? TERMINUS_DWELL : DWELL;
@@ -269,6 +298,7 @@ export class Trains {
     }
   }
 
+  horn(t: Train) { if (t.hornT < 3) this.hornAt(t, false); }
   private hornAt(t: Train, long: boolean) {
     t.hornT = 4;
     const c = t.pose[0];

@@ -184,6 +184,15 @@ export class Sound {
   }
 
   /** two bright notes when a fare is paid */
+  splash(strength = 1) {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx, t = ctx.currentTime, len = 0.5 + Math.min(0.7, strength * 0.05), n = Math.floor(ctx.sampleRate * len), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp((-5 * i) / n);
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = buf; f.type = 'bandpass'; f.Q.value = 0.5; f.frequency.setValueAtTime(1900, t); f.frequency.exponentialRampToValueAtTime(420, t + len);
+    g.gain.value = Math.min(0.4, 0.07 + strength * 0.03);
+    s.connect(f).connect(g).connect(this.master); s.start(t);
+  }
   cash() {
     if (!this.ctx || !this.master) return;
     const t = this.ctx.currentTime;

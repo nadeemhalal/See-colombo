@@ -534,7 +534,7 @@ export class Pedestrians {
   dropAt(x: number, z: number, fromX: number, fromZ: number) {
     let best: Ped | null = null, bd = -1;
     for (const p of this.peds) {
-      if (p.edge < 0 || p.downT > 0 || p.gid >= 0) continue;
+      if (p.edge < 0 || p.downT > 0 || p.gid >= 0 || p.fare) continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d > bd) { bd = d; best = p; }
     }
@@ -645,6 +645,45 @@ export class Pedestrians {
     if (!this.reattach(p, fromX, fromZ)) p.edge = -1;
   }
 
+  // ---------------------------------------------------------------- bus passengers
+
+  /** up to n people waiting at a bus stop; only those out of sight of the player are moved there */
+  waitForBus(x: number, z: number, dx: number, dz: number, n: number, px: number, pz: number): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < this.peds.length && out.length < n; i++) {
+      const p = this.peds[(i * 37 + 11) % this.peds.length];
+      if (p.edge < 0 || p.mesh !== 0 || p.gid >= 0 || p.downT > 0 || p.fare || Math.hypot(p.x - px, p.z - pz) < 70) continue;
+      const k = out.length;
+      // along the kerb, on the pavement to the left of the road
+      p.x = x + dx * (k * 0.8 - 1.4) + dz * (2.6 + (k % 2) * 0.5); p.z = z + dz * (k * 0.8 - 1.4) - dx * (2.6 + (k % 2) * 0.5);
+      if (this.collision.pointBlocked(p.x, 0.5, p.z)) { p.x -= dz * 1.1; p.z += dx * 1.1; }
+      p.heading = Math.atan2(-dz, dx) + (rand() - 0.5) * 0.8;
+      if (!this.reattach(p, x - dx, z - dz)) { p.edge = -1; continue; }
+      p.fleeT = p.idleT = p.runT = p.amp = p.bend = p.reach = p.fall = 0;
+      p.fare = 3;
+      out.push(this.peds.indexOf(p));
+    }
+    return out;
+  }
+  /** walk to the door and get on */
+  boardAt(i: number, x: number, z: number) { const p = this.peds[i]; if (p.fare === 3) { p.fare = 4; p.fx = x; p.fz = z; } }
+  /** no bus after all */
+  scatter(list: number[]) { for (const i of list) if (this.peds[i].fare === 3) this.peds[i].fare = 0; }
+  /** somebody steps off at (x, z) and walks away */
+  alight(x: number, z: number, fromX: number, fromZ: number) {
+    this.dropAt(x, z, fromX, fromZ);
+    const p = this.peds.find((q) => q.edge >= 0 && q.x === x && q.z === z && q.runT === 7);
+    if (p) p.runT = 0;
+  }
+  private forBus(p: Ped, dt: number) {
+    p.reach = 0; p.phase += dt * (p.fare === 4 ? 6 : 0);
+    p.amp += ((p.fare === 4 ? 0.65 : 0) - p.amp) * Math.min(1, 8 * dt);
+    if (p.fare !== 4) return;
+    const dx = p.fx - p.x, dz = p.fz - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.35) { p.fare = 0; p.edge = -1; p.fx = p.fz = 0; return; }
+    p.heading = Math.atan2(dx, dz); p.x += (dx / d) * 1.9 * dt; p.z += (dz / d) * 1.9 * dt;
+  }
+
   /** the fare is called off (the player gave up): they carry on walking */
   releaseFare(i: number) {
     const p = this.peds[i];
@@ -729,7 +768,8 @@ export class Pedestrians {
       // (companions go with their leader)
       if (p.fare === 2) return; // in the player's tuk-tuk
       if (p.fare === 1 && p.downT <= 0 && p.edge >= 0) { this.waitForRide(p, dt); return; }
-      if (p.fare === 1) p.fare = 0; // knocked down or gone: the fare is off
+      if (p.fare >= 3 && p.downT <= 0 && p.edge >= 0) { this.forBus(p, dt); return; }
+      if (p.fare) p.fare = 0; // knocked down or gone: the fare is off
       const h = this.hour;
       const wanted = ((p.leader >= 0 ? p.leader : i) * 7919) % COUNT < active && (p.school ? h >= 6.5 && h < 17 : !p.kid || (h >= 6.5 && h < 21));
       if (!wanted) {
