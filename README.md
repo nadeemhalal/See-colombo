@@ -215,7 +215,7 @@ A debug handle is available in the browser console: `seeColombo.travel(x, z)`, `
 
 ## Deployment
 
-Every push to `main` is built and published to https://nadeemhalal.github.io/See-colombo/ by [.github/workflows/pages.yml](.github/workflows/pages.yml).
+Every push to `main` is built and published to https://nadeemhalal.github.io/Colombo-City-Stories/ by [.github/workflows/pages.yml](.github/workflows/pages.yml).
 
 The game is a static site (`npm run build` outputs `dist/`). Any static host works (Vercel, Netlify, GitHub Pages, Cloudflare Pages). It uses no user data and needs no environment variables; see [.env.example](.env.example).
 
