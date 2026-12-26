@@ -35,9 +35,13 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Tuk-tuk taxi jobs: while you drive a tuk-tuk, someone nearby steps to the kerb and waves you down (yellow marker, also on the minimap). Stop beside them to pick them up (they sit on the back bench), then drive to the landmark they ask for (a tall yellow beam marks the drop-off) and stop there. You're paid a metered fare (Rs 100 for the first km, then Rs 85 a km) plus a tip of up to 30% for beating the tip time without bumps. Money is saved in the browser. Tap J to skip a fare (a passenger on board gets out unpaid); hold J to turn jobs on or off
 - Roads, bridges and causeways are walkable everywhere, so you can walk from Galle Face to the Lotus Tower
 - Helicopters, light planes and jets to fly (`src/player/aircraft.ts`). Helicopters wait on eight helipads: Galle Face Green, the Lotus Tower grounds, the roofs of One Galle Face, Shangri-La, Altair, Cinnamon Life and ITC Ratnadipa, and the airstrip. Planes and jets start from a made-up airstrip on Port City's empty land
+- Boats to sail (`src/player/boat.ts`): speedboats, fishing boats, a sailing yacht, motor yachts and a cargo ship. They lie at a made-up pier at Galle Face, at Port City, in the harbour, at Kollupitiya beach and on Beira Lake (green boats on the map). Other ships, yachts and fishing boats sail by themselves offshore. Come alongside land to get off
+- A sea breeze: trees lean in gusts, boughs swing and leaves flutter, and their shadows move with them
+- Voices (`src/voice.ts`): short Sinhala lines with captions when you bump into people, nearly hit them or knock them down, a greeting now and then, and cries of pain from you. Spoken by a small built-in synthesiser, not recordings
+- The crowd follows the clock: busiest by day, almost empty from 1 to 5 am, school children only from 6:30 am to 5 pm
 - Walk into One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and ten hotels (Shangri-La, Cinnamon Life, Hilton, Taj Samudra, Cinnamon Grand, Cinnamon Lakeside, Galadari, Mövenpick, Grand Oriental, Galle Face Hotel), with working lifts and escalators, sky lounges, the Lotus Tower's observation deck and most roofs
 - Hard crashes (above about 20 km/h) throw riders off two-wheelers, yours included, and knock people down; everyone gets up again. Gentle bumps do nothing
-- Synthesised sound: tuk-tuk engine, horns, train horn, bumps (N to mute)
+- Synthesised sound: engines, a different horn or bell for each kind of vehicle, train horn, bumps, water along the hull (N to mute)
 - Road and district readout, district banner, landmark cards and a 40-landmark checklist (saved in the browser): Fort and Pettah, Independence Square, the Racecourse, Nelum Pokuna, BMICH, Kotahena's churches and kovils, Wolvendaal Church, the stadiums, the malls on Galle Road, Port City and the Kelani bridge
 
 ## Setup
@@ -138,6 +142,7 @@ Add names (`npm run posters -- lotus metro`) to redo only some. The captions are
 | Enter | Get in or out of an aircraft (when it has landed), or call a lift |
 | Space / C | Flying: up / down. Planes need speed first: hold W, then Space |
 | W / S, A / D | Flying: speed (throttle in planes), turn |
+| W / S, A / D, Space | Boats: ahead and astern, steer, stop. Enter to board, and to go ashore when alongside land |
 | Shift | Afterburner (jet) |
 | 1 to 9 | In a lift: go to that floor |
 | J | Tap: skip the current taxi fare. Hold: taxi jobs on or off |
@@ -168,12 +173,13 @@ src/
   types.ts          city.json format (shared by scripts and game)
   main.ts           game setup and main loop
   world/            ground, water, roads, buildings, trees, Lotus Tower, ITC Ratnadipa, other hand-made towers, interiors, airstrip and helipads, sky/sun, collision, land mask
-  player/           aircraft and falls, input, rigged character (riggedCharacter.ts) and the fallback shape figure, movement, camera
+  player/           aircraft, boats and falls, input, rigged character (riggedCharacter.ts) and the fallback shape figure, movement, camera
   game/             tuk-tuk taxi jobs
   traffic/          road graph, vehicle models, traffic simulation
   people/           pedestrian models (shader-animated) and simulation
   trains/           coastal line trains: timetable, station stops, boarding
   audio.ts          synthesised engine, horn and bump sounds
+  voice.ts          Sinhala lines and cries of pain (formant synthesiser)
   ui/               minimap, full map, HUD
 public/data/city.json   generated map (about 9.6 MB)
 public/models/player.glb  rigged player body, hair and animations (about 1.1 MB, CC0)

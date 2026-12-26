@@ -17,7 +17,7 @@ function finish(g: G, hex: number | THREE.Color): G {
   return out;
 }
 
-class Body {
+export class Body {
   paint: G[] = [];
   glass: G[] = [];
   add(g: G, hex: number) { this.paint.push(finish(g, hex)); return this; }
@@ -147,7 +147,7 @@ const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f1a20, roughness: 0.
 const discMat = new THREE.MeshBasicMaterial({ color: 0x2a2c2e, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
 const red = new THREE.MeshBasicMaterial({ color: 0xff2a20 }), green = new THREE.MeshBasicMaterial({ color: 0x24ff4c });
 
-function assemble(b: Body, lights: [number, number, number][]): Airframe {
+export function assemble(b: Body, lights: [number, number, number][]): Airframe {
   const group = new THREE.Group(), paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.15 });
   const merge = (l: G[]) => mergeGeometries(l.map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k); return g; }))!;
   const m = new THREE.Mesh(merge(b.paint), paint);

@@ -21,19 +21,54 @@ const STEP = 8;
 /** player x, z, and the current detailed distance */
 const uFocus = { value: new THREE.Vector3(1e6, 1e6, NEAR) };
 
+/** seconds, for the wind */
+const uWind = { value: 0 };
+/**
+ * The sea breeze. Each tree leans and springs back with the gusts that travel across the city, its
+ * boughs swing by themselves, and the leaf tips flutter. Worked out in world metres and turned back into
+ * the tree's own frame. `transformed` is the point on the tree; bark (bottom quarter of the texture) doesn't flutter.
+ */
+const WIND = `{
+  mat3 im = mat3(instanceMatrix);
+  vec2 root = instanceMatrix[3].xz;
+  float tall = max(transformed.y, 0.0), reach = length(transformed.xz), leaf = step(uv.y, 0.75);
+  float gust = 0.55 + 0.45 * sin(uWind * 0.55 - dot(root, vec2(0.021, 0.013))) * sin(uWind * 0.23 + root.x * 0.007);
+  float own = dot(root, vec2(0.37, 0.71));
+  float lean = tall * tall * 0.0023 * (gust + 0.45 * sin(uWind * 1.35 + own));
+  vec3 push = vec3(0.86, 0.0, -0.5) * lean;
+  float bough = sin(uWind * 1.9 + own + atan(transformed.x, transformed.z) * 2.0 + tall * 0.4);
+  push.y += leaf * reach * 0.052 * bough * (0.4 + gust);
+  push.x += leaf * reach * 0.026 * sin(uWind * 2.3 + own + tall * 0.9) * (0.4 + gust);
+  vec3 cell = transformed * 5.0;
+  push += leaf * 0.05 * gust * vec3(sin(uWind * 6.1 + cell.x + cell.y), 0.8 * sin(uWind * 7.3 + cell.z + own), sin(uWind * 5.3 + cell.y - cell.z));
+  transformed += (push * im) / dot(im[0], im[0]);
+}`;
+
+/** shadows sway with the leaves that cast them */
+function foliageShadow(map: THREE.Texture) {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = uWind;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n uniform float uWind;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${WIND}`);
+  };
+  return m;
+}
+
 function foliageMaterial(map: THREE.Texture, near: boolean) {
   const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.82 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFocus = uFocus;
+    sh.uniforms.uWind = uWind;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform vec3 uFocus; varying float vFar;`)
+        uniform vec3 uFocus; uniform float uWind; varying float vFar;`)
       .replace('#include <color_vertex>', `#include <color_vertex>
         #ifdef USE_INSTANCING_COLOR
         // the green tint is for leaves only: bark (the bottom quarter of the texture) keeps its colour
         if (uv.y > 0.75) vColor.xyz = color.xyz * instanceColor.g * vec3(1.12, 1.0, 0.86);
         #endif`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${WIND}
         vFar = smoothstep(uFocus.z - ${FADE.toFixed(1)}, uFocus.z, distance(instanceMatrix[3].xz, uFocus.xy));
         if (${near ? 'vFar >= 1.0' : 'vFar <= 0.0'}) transformed = vec3(0.0); // the other version is showing`);
     sh.fragmentShader = sh.fragmentShader
@@ -110,14 +145,14 @@ export class Trees {
       map.colorSpace = THREE.SRGBColorSpace;
       map.anisotropy = 4;
       const geo = (name: string) => (gltf.scene.getObjectByName(name) as THREE.Mesh).geometry;
-      trees.build(geo, foliageMaterial(map, true), foliageMaterial(map, false));
+      trees.build(geo, foliageMaterial(map, true), foliageMaterial(map, false), foliageShadow(map));
     } catch (e) {
       console.warn('Could not load the trees', e);
     }
     return trees;
   }
 
-  private build(geo: (name: string) => THREE.BufferGeometry, nearMat: THREE.Material, farMat: THREE.Material) {
+  private build(geo: (name: string) => THREE.BufferGeometry, nearMat: THREE.Material, farMat: THREE.Material, shadow: THREE.Material) {
     const kinds = [geo('palmFar'), geo('broadFar')];
     for (const idxs of this.chunks.values()) {
       kinds.forEach((g, kind) => {
@@ -127,6 +162,7 @@ export class Trees {
         list.forEach((i, n) => this.put(mesh, n, i));
         // these also cast the shadows of the trees near you: from above the two versions match
         mesh.castShadow = true;
+        mesh.customDepthMaterial = shadow;
         mesh.receiveShadow = true;
         mesh.computeBoundingSphere();
         this.far.add(mesh);
@@ -154,8 +190,9 @@ export class Trees {
     mesh.setColorAt(n, this.c);
   }
 
-  /** call every frame with the player's position */
-  update(x: number, z: number) {
+  /** call every frame with the player's position; t in seconds, for the wind */
+  update(x: number, z: number, t = 0) {
+    uWind.value = t;
     uFocus.value.x = x;
     uFocus.value.y = z;
     if (!this.nearMeshes.length || Math.hypot(x - this.at.x, z - this.at.y) < STEP) return;

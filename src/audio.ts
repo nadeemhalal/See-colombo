@@ -1,3 +1,24 @@
+import { Voices } from './voice';
+
+interface Horn { wave: OscillatorType; level: number; bright: number; swell?: number; bell?: boolean; /** [seconds, pause after, notes in Hz...] */ play: number[][] }
+/** what each vehicle's horn sounds like, after what you hear on Colombo's roads */
+const HORNS: Record<string, Horn> = {
+  tuktuk: { wave: 'square', level: 0.05, bright: 3600, play: [[0.09, 0.06, 760, 768], [0.16, 0, 760, 768]] }, // thin double beep
+  moto: { wave: 'square', level: 0.045, bright: 4200, play: [[0.2, 0, 610]] },
+  escooter: { wave: 'triangle', level: 0.12, bright: 6000, play: [[0.07, 0.05, 1480], [0.07, 0, 1480]] },
+  bicycle: { wave: 'sine', level: 0.09, bright: 9000, bell: true, play: [[0.16, -0.05, 2350, 3920], [0.8, 0, 2350, 3920, 6210]] }, // tring-tring
+  hatch: { wave: 'square', level: 0.05, bright: 2800, play: [[0.3, 0, 465, 560]] },
+  car: { wave: 'square', level: 0.055, bright: 2400, play: [[0.36, 0, 405, 505]] },
+  suv: { wave: 'square', level: 0.06, bright: 2000, play: [[0.42, 0, 335, 420]] },
+  van: { wave: 'sawtooth', level: 0.07, bright: 2200, play: [[0.14, 0.07, 370, 440], [0.3, 0, 370, 440]] },
+  // the private buses' air horn plays a little tune
+  bus: { wave: 'sawtooth', level: 0.075, bright: 1900, swell: 0.03, play: [[0.15, 0.02, 311, 392], [0.15, 0.02, 392, 494], [0.15, 0.02, 311, 392], [0.42, 0, 466, 587]] },
+  metrobus: { wave: 'sawtooth', level: 0.08, bright: 1300, swell: 0.06, play: [[0.75, 0, 185, 233, 277]] },
+  boat: { wave: 'sawtooth', level: 0.07, bright: 1500, swell: 0.05, play: [[0.5, 0, 294, 370]] },
+  yacht: { wave: 'sawtooth', level: 0.08, bright: 1100, swell: 0.09, play: [[1.1, 0, 196, 247]] },
+  ship: { wave: 'sawtooth', level: 0.13, bright: 520, swell: 0.3, play: [[2.8, 0, 69, 87, 104]] },
+};
+
 /** Tiny synthesised sound: tuk-tuk engine, horns, bumps. No audio files needed. */
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -7,6 +28,7 @@ export class Sound {
   private engLfo: OscillatorNode | null = null;
   private engFilter: BiquadFilterNode | null = null;
   muted = false;
+  readonly voices = new Voices(() => (this.ctx && this.master && !this.muted ? { ctx: this.ctx, to: this.master } : null));
 
   /** must be called from a user gesture (click / key) */
   unlock() {
@@ -49,19 +71,19 @@ export class Sound {
   }
 
   /** on: player is in a vehicle. speed in m/s, throttle 0..1 */
-  engine(on: boolean, speed: number, throttle: number) {
+  engine(on: boolean, speed: number, throttle: number, tone = 1) {
     if (!this.ctx || !this.engGain || !this.engOsc || !this.engLfo || !this.engFilter) return;
     const t = this.ctx.currentTime;
     const rpm = 0.25 + Math.min(1, Math.abs(speed) / 16) * 0.6 + throttle * 0.15;
     this.engGain.gain.setTargetAtTime(on ? 0.07 + throttle * 0.05 : 0, t, 0.08);
-    this.engOsc.frequency.setTargetAtTime(38 + rpm * 70, t, 0.05);
-    this.engLfo.frequency.setTargetAtTime(10 + rpm * 30, t, 0.05);
+    this.engOsc.frequency.setTargetAtTime((38 + rpm * 70) * tone, t, 0.05);
+    this.engLfo.frequency.setTargetAtTime((10 + rpm * 30) * tone, t, 0.05);
     this.engFilter.frequency.setTargetAtTime(350 + rpm * 900, t, 0.05);
   }
 
   private air: { gain: GainNode; band: BiquadFilterNode; chop: GainNode; lfo: OscillatorNode; depth: GainNode } | null = null;
-  /** rotor, propeller or jet; power 0..1, null when nobody is flying */
-  aircraft(kind: 'heli' | 'plane' | 'jet' | null, power: number) {
+  /** rotor, propeller, jet, or water along a hull; power 0..1, null when neither flying nor afloat */
+  aircraft(kind: 'heli' | 'plane' | 'jet' | 'sea' | null, power: number) {
     if (!this.ctx || !this.master || (!kind && !this.air)) return;
     const ctx = this.ctx, t = ctx.currentTime;
     if (!this.air) {
@@ -76,6 +98,11 @@ export class Sound {
     }
     const a = this.air, set = (p: AudioParam, v: number) => p.setTargetAtTime(v, t, 0.12);
     if (!kind) { set(a.gain.gain, 0); return; }
+    if (kind === 'sea') {
+      set(a.gain.gain, 0.03 + power * 0.16); set(a.band.frequency, 350 + power * 1100); set(a.lfo.frequency, 0.35 + power * 0.5);
+      set(a.chop.gain, 0.75); set(a.depth.gain, 0.25);
+      return;
+    }
     set(a.gain.gain, (kind === 'heli' ? 0.34 : kind === 'plane' ? 0.24 : 0.2) * Math.min(1, power * 1.3));
     set(a.band.frequency, kind === 'heli' ? 260 + power * 260 : kind === 'plane' ? 300 + power * 500 : 500 + power * 2600);
     set(a.lfo.frequency, kind === 'heli' ? 4 + power * 10 : kind === 'plane' ? 20 + power * 38 : 3);
@@ -102,23 +129,36 @@ export class Sound {
     o.connect(g).connect(this.master); o.start(t); o.stop(t + 1);
   }
 
-  /** two-tone horn; volume 0..1 */
-  horn(volume = 1, pitch = 1) {
+  /** each kind of vehicle has its own horn or bell; volume 0..1 */
+  horn(kind = 'car', volume = 1, pitch = 1) {
     if (!this.ctx || !this.master || volume <= 0.01) return;
-    const t = this.ctx.currentTime;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.06 * volume, t + 0.02);
-    g.gain.setValueAtTime(0.06 * volume, t + 0.3);
-    g.gain.linearRampToValueAtTime(0, t + 0.38);
-    g.connect(this.master);
-    for (const f of [410 * pitch, 515 * pitch]) {
-      const o = this.ctx.createOscillator();
-      o.type = 'square';
-      o.frequency.value = f;
-      o.connect(g);
-      o.start(t);
-      o.stop(t + 0.4);
+    const h = HORNS[kind] ?? HORNS.car, ctx = this.ctx, t0 = ctx.currentTime + 0.005;
+    const out = ctx.createGain(), f = ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = h.bright; f.Q.value = 0.6;
+    out.gain.value = h.level * volume;
+    out.connect(f).connect(this.master);
+    let t = t0;
+    for (const [len, gap, ...notes] of h.play) {
+      const g = ctx.createGain();
+      if (h.bell) {
+        // struck metal: rings and dies away
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      } else {
+        const a = h.swell ?? 0.015;
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + a);
+        g.gain.setValueAtTime(1, t + Math.max(a, len - 0.04)); g.gain.linearRampToValueAtTime(0, t + len + a * 0.5);
+      }
+      g.connect(out);
+      notes.forEach((hz, k) => {
+        const o = ctx.createOscillator();
+        o.type = h.wave;
+        // air horns climb to their note as the pressure builds
+        o.frequency.setValueAtTime(hz * pitch * (h.swell ? 0.94 : 1), t);
+        if (h.swell) o.frequency.linearRampToValueAtTime(hz * pitch, t + h.swell * 1.5);
+        o.detune.value = k * 4 - 3;
+        o.connect(g); o.start(t); o.stop(t + len + 0.1);
+      });
+      t += len + gap;
     }
   }
 

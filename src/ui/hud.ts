@@ -67,12 +67,14 @@ export class Hud {
     el.classList.add('show');
   }
 
+  /** name of the water when afloat, else empty */
+  water = '';
   update(dt: number, x: number, z: number, minutes: number) {
     const now = performance.now();
     if (now - this.lastLookup > 250) {
       this.lastLookup = now;
-      const place = this.nearestPlace(x, z);
-      const road = this.nearestRoad(x, z);
+      const place = this.water || this.nearestPlace(x, z);
+      const road = this.water ? '' : this.nearestRoad(x, z);
       $('loc-road').textContent = road || ' ';
       $('loc-area').textContent = place;
       if (place !== this.district) {

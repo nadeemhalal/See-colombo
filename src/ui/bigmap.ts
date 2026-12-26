@@ -64,6 +64,8 @@ export class BigMap {
 
   private fingers = new Map<number, { x: number; y: number }>();
   pads: { x: number; z: number }[] = [];
+  /** boats you can take */
+  boats: { pos: { x: number; z: number } }[] = [];
 
   show(px: number, pz: number, facing: number) {
     this.open = true;
@@ -111,6 +113,15 @@ export class BigMap {
       ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
       ctx.fillStyle = '#1d6fb8'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.fillText('H', sx, sy + 0.5);
+    }
+    // boats to take: a little hull and sail
+    for (const b of this.boats) {
+      const [sx, sy] = toScreen(b.pos.x, b.pos.z);
+      ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#0a9a88'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.beginPath();
+      ctx.moveTo(sx - 5.5, sy + 1.5); ctx.lineTo(sx + 5.5, sy + 1.5); ctx.lineTo(sx + 3.5, sy + 4.5); ctx.lineTo(sx - 3.5, sy + 4.5); ctx.closePath();
+      ctx.moveTo(sx - 0.3, sy - 5.5); ctx.lineTo(sx + 4, sy + 0.2); ctx.lineTo(sx - 0.3, sy + 0.2); ctx.closePath(); ctx.fill();
     }
     // landmarks
     ctx.font = '600 12px system-ui, sans-serif';

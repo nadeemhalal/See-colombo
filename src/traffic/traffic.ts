@@ -92,7 +92,7 @@ export class Traffic {
   /** traffic lights and bus stops (set by main once built) */
   furniture: StreetFurniture | null = null;
   /** called when a car honks at the player (distance in metres) */
-  onHonk: (dist: number) => void = () => {};
+  onHonk: (dist: number, type: number) => void = () => {};
 
   constructor(public graph: RoadGraph, start: THREE.Vector3) {
     this.group.name = 'traffic';
@@ -819,7 +819,7 @@ export class Traffic {
       a.honkT -= dt;
       if (byPlayer && lead.gap < 4 && a.speed < 1 && a.honkT <= 0) {
         a.honkT = 3 + rand() * 4;
-        this.onHonk(away);
+        this.onHonk(away, a.type);
       }
 
       // move the front axle along the way; the rear one follows behind it

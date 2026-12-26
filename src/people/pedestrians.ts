@@ -5,6 +5,7 @@ import type { Circle, Traffic } from '../traffic/traffic';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 import type { Collision } from '../world/collision';
 import { DETAIL_LEVELS, HIP_Y, personDepthMaterial, personGeometry, personMaterial, setPeopleTime, type Wardrobe } from './models';
+import type { Said } from '../voice';
 import { dress, kidLook, looks, soloLook, visitorKid, type Look } from './looks';
 
 /** a spot to walk to; at a gate (the kerb) they look and wait until the road to the next spot is clear */
@@ -43,6 +44,8 @@ interface Ped {
    * place relative to the leader (m, leader's left and forward), and whether they've split up */
   gid: number; leader: number; ox: number; oz: number; detached: boolean;
   followers: number[];
+  /** a child, or a child in school uniform: they are only out at certain hours */
+  kid: boolean; school: boolean;
   /** taxi fare: 0 no, 1 waiting at the kerb waving, 2 riding in the player's tuk-tuk (not drawn) */
   fare: number;
   /** while riding: height of the instance root so the hips rest on the tuk-tuk's bench */
@@ -99,6 +102,26 @@ export class Pedestrians {
   private time = 0;
   /** distance (m) within which people get the close-up body */
   closeUp = 11;
+  /** somebody has something to say */
+  onSay: (what: Said, who: { n: number; fem: boolean; kid: boolean; x: number; z: number }) => void = () => {};
+  private say(what: Said, p: Ped) { const n = this.peds.indexOf(p); if (what !== 'hurt' && this.time < (this.quiet[n] ?? 0)) return; this.quiet[n] = this.time + 8; this.onSay(what, { n, fem: this.fem[n], kid: p.kid && p.mesh === 1, x: p.x, z: p.z }); }
+  private quiet: number[] = [];
+  private fem: boolean[] = [];
+  isWoman(i: number) { return !!this.fem[i]; }
+  private lastX = 0;
+  private lastZ = 0;
+  /** the nearest person who saw it reacts */
+  react(what: Said, x: number, z: number, within = 14) {
+    let best: Ped | null = null, bd = within;
+    for (const p of this.peds) {
+      if (p.edge < 0 || p.downT > 0 || p.fare === 2) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best) this.say(what, best);
+  }
+  /** time of day, 0 to 24 */
+  hour = 12;
   private frustum = new THREE.Frustum();
   private ball = new THREE.Sphere();
 
@@ -107,7 +130,7 @@ export class Pedestrians {
     this.graph = new RoadGraph(city, { classes: WALK_CLASSES, ignoreOneway: true });
     // ---- who is out: families, tourist couples, groups of friends, school children, older couples,
     // office workers walking together, and everyone else on their own
-    interface Member { look: Look; kid: boolean; ox: number; oz: number }
+    interface Member { look: Look; kid: boolean; school?: boolean; ox: number; oz: number }
     const groups: Member[][] = [];
     let adults = ADULTS, kids = KIDS;
     const side = () => (rand() < 0.5 ? 1 : -1);
@@ -126,7 +149,7 @@ export class Pedestrians {
     }
     while (kids >= 2) {
       const n = Math.min(kids, rand() < 0.5 ? 3 : 2), m: Member[] = [];
-      for (let k = 0; k < n; k++) m.push({ look: kidLook(rand, true, rand() < 0.5), kid: true, ox: [0, 0.6, -0.6][k], oz: 0 });
+      for (let k = 0; k < n; k++) m.push({ look: kidLook(rand, true, rand() < 0.5), kid: true, school: true, ox: [0, 0.6, -0.6][k], oz: 0 });
       take(m);
     }
     if (kids === 1 && groups.length) { groups[0].push({ look: kidLook(rand, false, rand() < 0.5), kid: true, ox: 0, oz: 1.1 }); kids--; }
@@ -159,9 +182,10 @@ export class Pedestrians {
         const ped: Ped = { way: [], then: null, planT: 0, kerbT: 0, lookT: 0, crossing: false, whimT: 5 + rand() * 60, mesh, inst: perMesh[mesh].length, attrs: new Float32Array(13), edge: -1, s: 0, side: 1, lat: 0, speed: 0, x: 0, z: 0, heading: 0,
           phase: rand() * 6.28, amp: 0, idleT: 0, fleeT: 0, fx: 0, fz: 0, downT: 0, fall: 0, vx: 0, vz: 0, runT: 0, bend: 0, reach: 0, fare: 0, sy: 0,
           scale: m.look.height / 1.73, girth: m.look.girth, speedMul: j === 0 ? slow : m.look.speed,
-          gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [] };
+          gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [], kid: g.some((x) => x.kid), school: g.some((x) => x.school) };
         if (j > 0) this.peds[leaderIdx].followers.push(this.peds.length);
         this.peds.push(ped);
+        this.fem.push(m.look.fem > 0.5);
         perMesh[mesh].push({ look: m.look, ped });
       });
     });
@@ -326,6 +350,8 @@ export class Pedestrians {
     p.then = { edge: nxt, side, s, cut: Math.max(0, e.len - cut) };
     const start = Math.max(p.s, p.then.cut), A = g.nodes[e.a];
     let x = A.x + e.dx * start + e.dz * o1, z = A.z + e.dz * start - e.dx * o1;
+    // the pavement line may be on another road here: set out from where they are
+    if (this.onTarmac(x, z) && !this.onTarmac(p.x, p.z)) { x = p.x; z = p.z; }
     const way: Way[] = [];
     if (via) { this.leg(way, x, z, via[0], via[1]); [x, z] = via; }
     this.leg(way, x, z, bx + f.dx * s, bz + f.dz * s);
@@ -333,6 +359,22 @@ export class Pedestrians {
     for (const w of way) for (let k = 0; k < 4 && this.collision.pointBlocked(w.x, 0.5, w.z); k++) { w.x += (N.x - w.x) * 0.15; w.z += (N.z - w.z) * 0.15; }
     p.way = way;
     return true;
+  }
+
+  /** the way ahead runs onto a road: stop at the kerb, and cross to where it carries on */
+  private pathOverRoad(p: Ped) {
+    const e = this.graph.edges[p.edge], t = { x: 0, z: 0 }, s0 = p.s;
+    for (let s = s0 + 1; s < e.len; s++) {
+      p.s = s;
+      this.target(p, t);
+      if (this.onTarmac(t.x, t.z)) continue;
+      p.s = s0;
+      this.leg(p.way, p.x, p.z, t.x, t.z);
+      p.then = { edge: p.edge, side: p.side, s, cut: 0 };
+      return;
+    }
+    p.s = s0;
+    if (!this.planCorner(p)) p.edge = -1;
   }
 
   /** cross to the pavement opposite, from where they are */
@@ -372,11 +414,53 @@ export class Pedestrians {
     return out;
   }
 
+  private shifts = new Map<number, number>();
+  /** how much further out than usual the pavement runs here, because another road (a slip road, a wider
+   * stretch) covers the usual line. Remembered per 2 m of street. */
+  private shift(edge: number, side: number, s: number): number {
+    const k = Math.max(0, Math.round(s / 2)), key = (edge * 2 + (side > 0 ? 1 : 0)) * 4096 + Math.min(4095, k);
+    let out = this.shifts.get(key);
+    if (out === undefined) {
+      const e = this.graph.edges[edge], n = this.graph.nodes[e.a], u = Math.min(e.len, k * 2), base = Math.abs(this.kerbside(edge, side));
+      out = 0;
+      for (let d = 0; d <= 7; d += 0.5) {
+        const off = side * (base + d), x = n.x + e.dx * u + e.dz * off, z = n.z + e.dz * u - e.dx * off;
+        if (this.roadAt(x, z)) continue;
+        if (!this.collision.pointBlocked(x, 0.5, z)) out = d;
+        break;
+      }
+      this.shifts.set(key, out);
+    }
+    return out;
+  }
+
+  /** someone who has ended up on the road without crossing it: walk them to its nearer side */
+  private offRoad(p: Ped, dt: number) {
+    if (!this.onTarmac(p.x, p.z)) return;
+    const g = this.graph;
+    let best = 1e9, bx = 0, bz = 0;
+    for (const id of g.edgesNear(p.x, p.z, 40)) {
+      const o = g.edges[id], m = g.nodes[o.a];
+      if (o.cls >= SERVICE) continue;
+      const u = THREE.MathUtils.clamp((p.x - m.x) * o.dx + (p.z - m.z) * o.dz, 0, o.len);
+      if (Math.hypot(p.x - m.x - o.dx * u, p.z - m.z - o.dz * u) >= o.w / 2 + 0.2) continue;
+      // both kerbs of this road, unless that is another road again
+      for (const sd of [1, -1]) {
+        const h = sd * (o.w / 2 + 0.7), x = m.x + o.dx * u + o.dz * h, z = m.z + o.dz * u - o.dx * h, d = Math.hypot(x - p.x, z - p.z);
+        if (d < best && !this.onTarmac(x, z) && !this.collision.pointBlocked(x, 0.5, z)) { best = d; bx = x; bz = z; }
+      }
+    }
+    if (best > 20) return;
+    const k = Math.min(1, (2.4 * dt) / Math.max(best, 1e-3));
+    p.x += (bx - p.x) * k; p.z += (bz - p.z) * k;
+  }
+
   private offset(p: Ped): number {
     const e = this.graph.edges[p.edge];
     if (e.cls === FOOTWAY) return p.side * 0.35;
     const base = e.w / 2 + (e.cls === SERVICE ? 0.6 : 0.9);
-    return p.side * Math.max(e.w / 2 + 0.25, base + p.lat);
+    const sh = this.shift(p.edge, p.side, p.s);
+    return p.side * (Math.max(e.w / 2 + 0.25, base + (sh ? Math.max(0, p.lat) : p.lat)) + sh);
   }
 
   private target(p: Ped, out: { x: number; z: number }) {
@@ -404,7 +488,7 @@ export class Pedestrians {
       const d = Math.hypot(t.x - around.x, t.z - around.z);
       if (d < minD || d > maxD) continue;
       if (view && d < 120 && ((t.x - around.x) * view.x + (t.z - around.z) * view.z) / d > 0.3) continue;
-      if (this.onRoad(id, p.side) || this.collision.pointBlocked(t.x, 0.5, t.z)) continue;
+      if (this.onRoad(id, p.side) || this.roadAt(t.x, t.z) || this.collision.pointBlocked(t.x, 0.5, t.z)) continue;
       p.x = t.x; p.z = t.z;
       this.forget(p);
       p.heading = Math.atan2(e.dx, e.dz);
@@ -434,7 +518,7 @@ export class Pedestrians {
     const c = Math.cos(L.heading), sn = Math.sin(L.heading);
     out.x = L.x + c * f.ox + sn * f.oz;
     out.z = L.z - sn * f.ox + c * f.oz;
-    if (this.collision.pointBlocked(out.x, 0.5, out.z)) {
+    if (this.collision.pointBlocked(out.x, 0.5, out.z) || (!L.crossing && !this.onTarmac(L.x, L.z) && this.onTarmac(out.x, out.z))) {
       // no room beside them (a wall, a pillar): fall in behind
       out.x = L.x - sn * (0.8 + Math.abs(f.ox) * 0.5);
       out.z = L.z - c * (0.8 + Math.abs(f.ox) * 0.5);
@@ -631,6 +715,7 @@ export class Pedestrians {
       p.heading = Math.atan2(-ax, -az); // falls on their back, facing the hit
       p.fleeT = 0; p.idleT = 0; p.amp = 0;
       if (p.leader >= 0) p.detached = true;
+      this.say('hurt', p);
       // whoever they were with scatters too
       if (p.gid >= 0) {
         for (const q of this.peds) {
@@ -648,6 +733,8 @@ export class Pedestrians {
     if (player.y > 3) playerR = -1; // overhead: nobody has to step aside
     const g = this.graph;
     const active = Math.round(COUNT * density);
+    const pace = Math.hypot(player.x - this.lastX, player.z - this.lastZ) / Math.max(dt, 1e-3);
+    this.lastX = player.x; this.lastZ = player.z;
     setPeopleTime(this.time += dt);
     const t = { x: 0, z: 0 };
 
@@ -666,8 +753,13 @@ export class Pedestrians {
       if (p.fare === 2) return; // in the player's tuk-tuk
       if (p.fare === 1 && p.downT <= 0 && p.edge >= 0) { this.waitForRide(p, dt); return; }
       if (p.fare === 1) p.fare = 0; // knocked down or gone: the fare is off
-      const wanted = ((p.leader >= 0 ? p.leader : i) * 7919) % COUNT < active;
-      if (!wanted) { p.edge = -1; return; }
+      const h = this.hour;
+      const wanted = ((p.leader >= 0 ? p.leader : i) * 7919) % COUNT < active && (p.school ? h >= 6.5 && h < 17 : !p.kid || (h >= 6.5 && h < 21));
+      if (!wanted) {
+        // they leave once nobody is looking
+        const ax = p.x - player.x, az = p.z - player.z, ad = Math.hypot(ax, az);
+        if (p.edge < 0 || ad > 110 || (ax * view.x + az * view.z) / (ad || 1) < 0.2) { p.edge = -1; return; }
+      }
       let moving = 0;
       if (p.leader >= 0 && !p.detached) {
         // walking with someone: keep to their side
@@ -729,6 +821,7 @@ export class Pedestrians {
           const sgn = lat >= 0 ? 1 : -1;
           p.fx = hz * sgn * 4.2 + hx * 1.2;
           p.fz = -hx * sgn * 4.2 + hz * 1.2;
+          if (p.fleeT <= 0 && Math.abs(threat.speed) > 3 && rand() < 0.6) this.say('dodge', p);
           p.fleeT = 0.9;
           p.idleT = 0;
         }
@@ -757,6 +850,12 @@ export class Pedestrians {
         const pdx = player.x - p.x, pdz = player.z - p.z;
         const hx = Math.sin(p.heading), hz = Math.cos(p.heading);
         const ahead = pdx * hx + pdz * hz;
+        // walked into, or passed close by
+        const pd = Math.hypot(pdx, pdz);
+        if (!threat && playerR > 0 && pd < 2.4) {
+          if (pd < playerR + 0.45 && pace > 1 && pace < 12 && rand() < dt * 5) this.say('bumped', p);
+          else if (ahead > 0 && pace < 3 && p.runT <= 0 && !p.school && rand() < dt * 0.12) this.say('greet', p);
+        }
         const blocked = ahead > 0 && ahead < playerR + 0.9 && Math.abs(pdx * hz - pdz * hx) < playerR + 0.35;
         const running = p.runT > 0;
         if (running) p.runT -= dt;
@@ -830,13 +929,15 @@ export class Pedestrians {
             e = g.edges[p.edge];
             // the spot on the pavement they are heading for keeps just ahead of them
             this.target(p, t);
+            if (!p.way.length && !p.then && this.onTarmac(t.x, t.z) && !this.onTarmac(p.x, p.z)) this.pathOverRoad(p);
+            if (p.edge < 0) return;
             if (Math.hypot(t.x - p.x, t.z - p.z) < 0.9) p.s += sp * dt;
             // now and then, cross over: anywhere on a small street, at the lights on a big one
             p.whimT -= dt;
             if (p.whimT <= 0 && e.cls < SERVICE && p.s > 5 && p.s < (p.then?.cut ?? e.len) - 3) {
               const zebra = this.furniture?.crossingNear(p.x, p.z, e.dx, e.dz, 2.2);
-              if (zebra !== undefined) { p.whimT = 40 + rand() * 90; this.crossOver(p, zebra); }
-              else if (e.w <= EASY_ROAD) { p.whimT = 40 + rand() * 90; this.crossOver(p); }
+              if (zebra !== undefined) { p.whimT = 60 + rand() * 120; this.crossOver(p, zebra); }
+              else if (e.w <= EASY_ROAD) { p.whimT = 90 + rand() * 180; this.crossOver(p); }
             }
           }
           if (!p.way.length || running) {
@@ -851,6 +952,10 @@ export class Pedestrians {
       }
 
       }
+
+      // nobody strolls along the carriageway: only crossing it, or running for it
+      const lead = p.leader >= 0 && !p.detached ? this.peds[p.leader] : p;
+      if (!lead.crossing && !lead.way[0]?.road && p.fleeT <= 0 && p.runT <= 0 && p.downT <= 0) this.offRoad(p, dt);
 
       const away = p.downT > 0 ? null : traffic?.stepBack(p.x, p.z);
       if (away) { p.x += away.x * 2.2 * dt; p.z += away.z * 2.2 * dt; }
@@ -939,10 +1044,12 @@ export class Pedestrians {
   }
 }
 
-/** share of people out on the street by hour (Colombo is busy from early morning to late evening) */
+/** share of people out on the street by hour: busy by day, quiet in the evening, nearly empty from 1 to 5 am */
+const CROWD: [number, number][] = [[0, 0.12], [1, 0.05], [5, 0.05], [6.5, 0.45], [8, 0.68], [19, 0.68], [21, 0.42], [23, 0.2], [24, 0.12]];
 export function streetDensity(hour: number): number {
-  if (hour >= 6.5 && hour < 20.5) return 1;
-  if (hour >= 5 && hour < 6.5) return 0.3 + (hour - 5) * 0.45;
-  if (hour >= 20.5 && hour < 23) return 1 - (hour - 20.5) * 0.3;
-  return 0.2;
+  for (let i = 1; i < CROWD.length; i++) {
+    const [h0, d0] = CROWD[i - 1], [h1, d1] = CROWD[i];
+    if (hour <= h1) return d0 + ((d1 - d0) * (hour - h0)) / (h1 - h0);
+  }
+  return CROWD[0][1];
 }
