@@ -99,17 +99,11 @@ export class Taxi {
     }
   }
 
-  /** who is riding, or was last */
-  passenger = 0;
-  /** the passenger speaks */
-  onSay: (what: 'ride' | 'bumpy' | 'thanks') => void = () => {};
-
   /** a bump while driving (impact strength as the vehicle reports it) */
   bump(strength: number) {
     if (this.state.kind !== 'ride' || strength < 2) return;
     this.state.knocks++;
     this.state.worst = Math.max(this.state.worst, strength);
-    this.onSay('bumpy');
   }
 
   /** the player got out of the tuk-tuk */
@@ -199,8 +193,6 @@ export class Taxi {
     const stop = this.kerbNear(to.x, to.z);
     const dist = Math.hypot(stop.x - tuk.x, stop.z - tuk.z);
     this.peds.boardFare(ped);
-    this.passenger = ped;
-    this.onSay('ride');
     // par time: the roads wind (x1.35) and traffic averages about 7 m/s, plus a little slack
     const par = (dist * 1.35) / 7 + 25;
     this.state = { kind: 'ride', ped, to, x: stop.x, z: stop.z, dist, par, t: 0, knocks: 0, worst: 0 };
@@ -217,7 +209,6 @@ export class Taxi {
     this.money += fare + tip;
     try { localStorage.setItem(MONEY_KEY, String(this.money)); } catch { /* storage blocked */ }
     this.letOut(s.ped);
-    this.onSay('thanks');
     const verdict = s.worst > 7 ? 'That crash scared them: no tip.'
       : s.knocks === 0 && quick > 0 ? 'Smooth and quick. Thank you!'
       : s.knocks > 2 ? 'A bumpy ride.'

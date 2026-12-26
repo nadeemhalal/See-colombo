@@ -37,7 +37,6 @@ A third-person, open-world walking simulator set in Colombo, Sri Lanka, built fr
 - Helicopters, light planes and jets to fly (`src/player/aircraft.ts`). Helicopters wait on eight helipads: Galle Face Green, the Lotus Tower grounds, the roofs of One Galle Face, Shangri-La, Altair, Cinnamon Life and ITC Ratnadipa, and the airstrip. Planes and jets start from a made-up airstrip on Port City's empty land
 - Boats to sail (`src/player/boat.ts`): speedboats, fishing boats, a sailing yacht, motor yachts and a cargo ship. They lie at a made-up pier at Galle Face, at Port City, in the harbour, at Kollupitiya beach and on Beira Lake (green boats on the map). Other ships, yachts and fishing boats sail by themselves offshore. Come alongside land to get off
 - A sea breeze: trees lean in gusts, boughs swing and leaves flutter, and their shadows move with them
-- Voices (`src/voice.ts`): short Sinhala lines with captions when you bump into people, nearly hit them or knock them down, a greeting now and then, and cries of pain from you. Spoken by a small built-in synthesiser, not recordings
 - The crowd follows the clock: busiest by day, almost empty from 1 to 5 am, school children only from 6:30 am to 5 pm
 - Walk into One Galle Face, Altair, the Lotus Tower, ITC Ratnadipa and ten hotels (Shangri-La, Cinnamon Life, Hilton, Taj Samudra, Cinnamon Grand, Cinnamon Lakeside, Galadari, Mövenpick, Grand Oriental, Galle Face Hotel), with working lifts and escalators, sky lounges, the Lotus Tower's observation deck and most roofs
 - Hard crashes (above about 20 km/h) throw riders off two-wheelers, yours included, and knock people down; everyone gets up again. Gentle bumps do nothing
@@ -179,7 +178,6 @@ src/
   people/           pedestrian models (shader-animated) and simulation
   trains/           coastal line trains: timetable, station stops, boarding
   audio.ts          synthesised engine, horn and bump sounds
-  voice.ts          Sinhala lines and cries of pain (formant synthesiser)
   ui/               minimap, full map, HUD
 public/data/city.json   generated map (about 9.6 MB)
 public/models/player.glb  rigged player body, hair and animations (about 1.1 MB, CC0)

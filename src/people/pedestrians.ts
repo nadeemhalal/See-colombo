@@ -5,7 +5,6 @@ import type { Circle, Traffic } from '../traffic/traffic';
 import { Light, type StreetFurniture } from '../world/streetFurniture';
 import type { Collision } from '../world/collision';
 import { DETAIL_LEVELS, HIP_Y, personDepthMaterial, personGeometry, personMaterial, setPeopleTime, type Wardrobe } from './models';
-import type { Said } from '../voice';
 import { dress, kidLook, looks, soloLook, visitorKid, type Look } from './looks';
 
 /** a spot to walk to; at a gate (the kerb) they look and wait until the road to the next spot is clear */
@@ -102,24 +101,6 @@ export class Pedestrians {
   private time = 0;
   /** distance (m) within which people get the close-up body */
   closeUp = 11;
-  /** somebody has something to say */
-  onSay: (what: Said, who: { n: number; fem: boolean; kid: boolean; x: number; z: number }) => void = () => {};
-  private say(what: Said, p: Ped) { const n = this.peds.indexOf(p); if (what !== 'hurt' && this.time < (this.quiet[n] ?? 0)) return; this.quiet[n] = this.time + 8; this.onSay(what, { n, fem: this.fem[n], kid: p.kid && p.mesh === 1, x: p.x, z: p.z }); }
-  private quiet: number[] = [];
-  private fem: boolean[] = [];
-  isWoman(i: number) { return !!this.fem[i]; }
-  private lastX = 0;
-  private lastZ = 0;
-  /** the nearest person who saw it reacts */
-  react(what: Said, x: number, z: number, within = 14) {
-    let best: Ped | null = null, bd = within;
-    for (const p of this.peds) {
-      if (p.edge < 0 || p.downT > 0 || p.fare === 2) continue;
-      const d = Math.hypot(p.x - x, p.z - z);
-      if (d < bd) { bd = d; best = p; }
-    }
-    if (best) this.say(what, best);
-  }
   /** time of day, 0 to 24 */
   hour = 12;
   private frustum = new THREE.Frustum();
@@ -185,7 +166,6 @@ export class Pedestrians {
           gid: solo ? -1 : gi, leader: j === 0 ? -1 : leaderIdx, ox: m.ox, oz: m.oz, detached: false, followers: [], kid: g.some((x) => x.kid), school: g.some((x) => x.school) };
         if (j > 0) this.peds[leaderIdx].followers.push(this.peds.length);
         this.peds.push(ped);
-        this.fem.push(m.look.fem > 0.5);
         perMesh[mesh].push({ look: m.look, ped });
       });
     });
@@ -715,7 +695,6 @@ export class Pedestrians {
       p.heading = Math.atan2(-ax, -az); // falls on their back, facing the hit
       p.fleeT = 0; p.idleT = 0; p.amp = 0;
       if (p.leader >= 0) p.detached = true;
-      this.say('hurt', p);
       // whoever they were with scatters too
       if (p.gid >= 0) {
         for (const q of this.peds) {
@@ -733,8 +712,6 @@ export class Pedestrians {
     if (player.y > 3) playerR = -1; // overhead: nobody has to step aside
     const g = this.graph;
     const active = Math.round(COUNT * density);
-    const pace = Math.hypot(player.x - this.lastX, player.z - this.lastZ) / Math.max(dt, 1e-3);
-    this.lastX = player.x; this.lastZ = player.z;
     setPeopleTime(this.time += dt);
     const t = { x: 0, z: 0 };
 
@@ -821,7 +798,6 @@ export class Pedestrians {
           const sgn = lat >= 0 ? 1 : -1;
           p.fx = hz * sgn * 4.2 + hx * 1.2;
           p.fz = -hx * sgn * 4.2 + hz * 1.2;
-          if (p.fleeT <= 0 && Math.abs(threat.speed) > 3 && rand() < 0.6) this.say('dodge', p);
           p.fleeT = 0.9;
           p.idleT = 0;
         }
@@ -850,12 +826,6 @@ export class Pedestrians {
         const pdx = player.x - p.x, pdz = player.z - p.z;
         const hx = Math.sin(p.heading), hz = Math.cos(p.heading);
         const ahead = pdx * hx + pdz * hz;
-        // walked into, or passed close by
-        const pd = Math.hypot(pdx, pdz);
-        if (!threat && playerR > 0 && pd < 2.4) {
-          if (pd < playerR + 0.45 && pace > 1 && pace < 12 && rand() < dt * 5) this.say('bumped', p);
-          else if (ahead > 0 && pace < 3 && p.runT <= 0 && !p.school && rand() < dt * 0.12) this.say('greet', p);
-        }
         const blocked = ahead > 0 && ahead < playerR + 0.9 && Math.abs(pdx * hz - pdz * hx) < playerR + 0.35;
         const running = p.runT > 0;
         if (running) p.runT -= dt;

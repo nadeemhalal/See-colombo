@@ -251,18 +251,7 @@ async function main() {
 
   // hard knocks
   const tumble = new Tumble(player, collision, mask);
-  tumble.onThud = () => { sound.bump(6); sound.voices.me(false); };
-  // voices come from where people stand
-  const heard = (x: number, z: number) => {
-    const dx = x - player.pos.x, dz = z - player.pos.z, dist = Math.hypot(dx, dz);
-    return { dist, pan: dist < 1 ? 0 : ((dx * Math.cos(follow.yaw) - dz * Math.sin(follow.yaw)) / dist) * 0.7 };
-  };
-  peds.onSay = (what, p) => { sound.voices.person(what, p.n, p.fem, p.kid, heard(p.x, p.z)); };
-  taxi.onSay = (what) => { sound.voices.person(what, taxi.passenger, peds.isWoman(taxi.passenger), false, { dist: 1.5, pan: 0 }); };
-  let captionT = 0;
-  sound.voices.onCaption = (si, en) => { const c = $('caption'); c.firstElementChild!.textContent = si; c.lastElementChild!.textContent = en; c.classList.add('show'); captionT = 2.2; };
-  /** the player is hurt, and somebody nearby feels for him */
-  const ouch = (force: number) => { sound.voices.me(force > 7); if (force > 7) setTimeout(() => peds.react('pity', player.pos.x, player.pos.z), 1500); };
+  tumble.onThud = () => sound.bump(6);
   interiors.onArrive = () => sound.ding();
   let blackout = 0;
   /** the nearest dry land to a point */
@@ -337,7 +326,6 @@ async function main() {
     const side = v.h.leans ? 0.8 : v.h.r + 0.6;
     const rx = -Math.cos(v.heading), rz = Math.sin(v.heading);
     peds.dropAt(v.pos.x + rx * side, v.pos.z + rz * side, player.pos.x, player.pos.z);
-    setTimeout(() => peds.react('robbed', v.pos.x, v.pos.z, 8), 500);
     const taken = parked.filter((p) => p.taken && p !== v);
     if (taken.length >= MAX_TAKEN) {
       const far = taken.sort((p, q) => q.pos.distanceTo(player.pos) - p.pos.distanceTo(player.pos))[0];
@@ -376,7 +364,6 @@ async function main() {
     v.topple(vx * 0.55, vz * 0.55);
     tumble.start(vx * 0.8, vz * 0.8, 2.6 + Math.min(2.6, force * 0.13), force);
     sound.bump(force);
-    ouch(Math.max(force, 8));
   };
   const takeOff = (a: Aircraft) => { tumble.active = false; blackout = 0; flying = a; player.vel.set(0, 0); follow.yaw = a.heading + Math.PI; };
   const takeHelm = (b: Boat) => { sailing = b; player.vel.set(0, 0); player.facing = b.heading; follow.yaw = b.heading + Math.PI; };
@@ -578,7 +565,6 @@ async function main() {
       $('banner').classList.add('show');
       outfitBannerT = 2;
     }
-    if (captionT > 0 && (captionT -= dt) <= 0) $('caption').classList.remove('show');
     if (outfitBannerT > 0 && (outfitBannerT -= dt) <= 0) $('banner').classList.remove('show');
     if (input.wasPressed('KeyT')) { timeRate = timeRate === DAY_RATE ? DAY_RATE * 10 : DAY_RATE; $('clock').classList.toggle('fast', timeRate > DAY_RATE); }
     if (input.wasPressed('BracketRight')) minutes += 60;
@@ -667,7 +653,7 @@ async function main() {
         for (const a of fleet) a.circles(solid, 0);
         const impact = driving.drive(dt, input, collision, mask, traffic.circles(solid));
         const knock = Math.max(impact, hit);
-        if (knock > 3) { if (knock > HARD_HIT) ouch(knock); sound.bump(knock); taxi.bump(knock); }
+        if (knock > 3) { sound.bump(knock); taxi.bump(knock); }
         if (input.wasPressed('KeyQ')) sound.horn(driving.type.name);
         player.pos.set(driving.pos.x, 0, driving.pos.z);
         // on two wheels a hard crash throws you off; small bumps only stop you
@@ -687,16 +673,15 @@ async function main() {
         player.pos.copy(sailing.pos);
         player.facing = sailing.heading;
       } else if (blackout > 0) {
-        if ((blackout -= dt) < 1.4 && !tumble.active && $('crash').classList.contains('show')) { $('crash').classList.remove('show'); tumble.start(0, 0, 0.4, 14); ouch(12); }
+        if ((blackout -= dt) < 1.4 && !tumble.active && $('crash').classList.contains('show')) { $('crash').classList.remove('show'); tumble.start(0, 0, 0.4, 14); }
       } else if (tumble.active) tumble.update(dt);
       else if (!riding) {
         const solid: Circle[] = player.pos.y < 1.6 && !interiors.inside ? traffic.circles(others.concat(people)) : interiors.circles(player.pos.x, player.pos.y, player.pos.z);
         for (const a of fleet) a.circles(solid, player.pos.y);
         player.update(dt, input, follow.yaw, solid);
         const by = player.pos.y < 1 && !interiors.inside ? traffic.striking(player.pos.x, player.pos.z, 0.35) : null;
-        if (by) { sound.bump(by.speed); tumble.start(by.vx * 0.8, by.vz * 0.8, 2 + by.speed * 0.15, by.speed); ouch(by.speed + 4); }
-        else if (player.landed > 15) { sound.bump(player.landed); tumble.start(player.vel.x, player.vel.y, 0.6, player.landed); ouch(player.landed); }
-        else if (player.landed > 9) ouch(3);
+        if (by) { sound.bump(by.speed); tumble.start(by.vx * 0.8, by.vz * 0.8, 2 + by.speed * 0.15, by.speed); }
+        else if (player.landed > 15) { sound.bump(player.landed); tumble.start(player.vel.x, player.vel.y, 0.6, player.landed); }
         else if (player.onGround && player.pos.y < 0.5 && !interiors.inside && !isLand(mask, player.pos.x, player.pos.z)) player.teleport(...ashore(player.pos.x, player.pos.z), 0);
         player.landed = 0;
         punchCd = Math.max(0, punchCd - dt);

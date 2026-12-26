@@ -1,5 +1,3 @@
-import { Voices } from './voice';
-
 interface Horn { wave: OscillatorType; level: number; bright: number; swell?: number; bell?: boolean; /** [seconds, pause after, notes in Hz...] */ play: number[][] }
 /** what each vehicle's horn sounds like, after what you hear on Colombo's roads */
 const HORNS: Record<string, Horn> = {
@@ -28,7 +26,6 @@ export class Sound {
   private engLfo: OscillatorNode | null = null;
   private engFilter: BiquadFilterNode | null = null;
   muted = false;
-  readonly voices = new Voices(() => (this.ctx && this.master && !this.muted ? { ctx: this.ctx, to: this.master } : null));
 
   /** must be called from a user gesture (click / key) */
   unlock() {

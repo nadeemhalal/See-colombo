@@ -124,13 +124,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1116; col
   border-radius: 20px; font-size: 15px; opacity: 0; transition: opacity 0.2s;
 }
 #prompt.show { opacity: 1; }
-#caption {
-  position: absolute; left: 50%; bottom: 23%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 0.2s;
-  text-shadow: 0 1px 4px rgba(0,0,0,0.9); pointer-events: none; max-width: 60vw;
-}
-#caption.show { opacity: 1; }
-#caption b { display: block; font-size: 20px; font-weight: 600; font-family: 'Nirmala UI', 'Noto Sans Sinhala', 'Sinhala Sangam MN', 'Iskoola Pota', system-ui, sans-serif; }
-#caption span { font-size: 13px; opacity: 0.85; }
 #mousehint {
   position: absolute; left: 50%; top: 18px; transform: translateX(-50%); background: var(--panel); padding: 6px 14px;
   border-radius: 16px; font-size: 13px; opacity: 0; transition: opacity 0.3s; pointer-events: none; white-space: nowrap;
@@ -206,8 +199,6 @@ body.touch #touch.show { display: block; position: fixed; inset: 0; z-index: 4; 
 #touch:not(.taxi) .menu button:nth-last-child(2) { display: none; }
 
 body.touch #prompt, body.touch #mousehint, body.touch #help, body.touch #start .keys, body.touch #start .k, body.touch #loading.ready .keys, body.touch #bigmap .hint { display: none; }
-body.touch #caption { bottom: 44%; }
-@media (orientation: portrait) { body.touch #caption { bottom: 52%; } }
 body.touch #start .t { display: inline; }
 body.touch .fingers { display: block; font-size: 15px; line-height: 1.5; }
 body.touch #start .panel { margin: 16px; padding: 22px; }
